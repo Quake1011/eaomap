@@ -1,0 +1,89 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Объекты карты{% endblock %}
+
+{% block content %}
+  <section class="page-head">
+    <div>
+      <div class="eyebrow">Объекты и данные</div>
+      <h1 class="page-heading">Реестр объектов</h1>
+      <p class="page-copy">Все записи хранятся в SQLite и используются публичной картой, фильтрами, модальными карточками и голосованием жителей.</p>
+    </div>
+    <div class="page-head-actions">
+      <a class="button button-primary" href="{{ url_for('admin_object_create') }}">Добавить объект</a>
+      <form method="post" action="{{ url_for('admin_regenerate') }}">
+        <button class="button button-secondary" type="submit">Пересобрать карту</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="stat-grid">
+    <article class="stat-card stat-card-strong">
+      <div class="stat-label">Всего объектов</div>
+      <div class="stat-value">{{ stats.total }}</div>
+    </article>
+    {% for category in categories %}
+      <article class="stat-card">
+        <div class="stat-label">{{ category }}</div>
+        <div class="stat-value">{{ stats.by_category.get(category, 0) }}</div>
+      </article>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-toolbar">
+      <form class="searchbar" method="get" action="{{ url_for('admin_objects') }}">
+        <input class="searchbar-input" type="search" name="q" value="{{ query }}" placeholder="Поиск по названию, району, населённому пункту" />
+        <button class="button button-secondary" type="submit">Найти</button>
+      </form>
+      <div class="panel-toolbar-copy">
+        Статусы:
+        {% for status in statuses %}
+          <span class="status-chip">{{ status }}: {{ stats.by_status.get(status, 0) }}</span>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="table-shell">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Объект</th>
+            <th>Муниципалитет</th>
+            <th>Категория и статус</th>
+            <th>Прогресс</th>
+            <th>Обновление</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for object in objects %}
+            <tr>
+              <td>
+                <div class="table-title">{{ object.name }}</div>
+                <div class="table-subtitle">{{ object.locality }}</div>
+              </td>
+              <td>{{ object.district }}</td>
+              <td>
+                <div class="table-title">{{ object.category }}</div>
+                <div class="table-subtitle">{{ object.status }}</div>
+              </td>
+              <td>{{ object.progress }}%</td>
+              <td>{{ object.updated_at or "—" }}</td>
+              <td class="table-actions">
+                <a class="button button-inline" href="{{ url_for('admin_object_edit', object_id=object.db_id) }}">Редактировать</a>
+                <form method="post" action="{{ url_for('admin_object_delete', object_id=object.db_id) }}" onsubmit="return confirm('Удалить объект?');">
+                  <button class="button button-inline-danger" type="submit">Удалить</button>
+                </form>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="6" class="empty-state">По текущему запросу объекты не найдены.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

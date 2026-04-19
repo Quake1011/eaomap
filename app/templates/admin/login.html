@@ -1,0 +1,25 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Вход в админ-панель{% endblock %}
+
+{% block content %}
+  <section class="auth-shell">
+    <div class="auth-card">
+      <div class="eyebrow">/admin</div>
+      <h1 class="page-heading">Вход в админ-панель</h1>
+      <p class="page-copy">Панель управления объектами, голосованием, аудитом действий и пересборкой интерактивной карты из базы данных.</p>
+      <form class="auth-form" method="post" action="{{ url_for('admin_login') }}">
+        <label class="field">
+          <span class="field-label">Логин</span>
+          <input class="field-input" type="text" name="username" autocomplete="username" required />
+        </label>
+        <label class="field">
+          <span class="field-label">Пароль</span>
+          <input class="field-input" type="password" name="password" autocomplete="current-password" required />
+        </label>
+        <button class="button button-primary" type="submit">Войти</button>
+      </form>
+      <p class="auth-note">База данных: <code>{{ database_path }}</code></p>
+    </div>
+  </section>
+{% endblock %}

@@ -1,0 +1,995 @@
+from __future__ import annotations
+
+import json
+import os
+import random
+import sqlite3
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from pathlib import Path
+from typing import Any, Iterator
+
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from generate_eao_svg import default_repair_objects
+
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+DATABASE_PATH = ROOT_DIR / "data" / "eao_map.db"
+CURRENT_DEMO_SEED_VERSION = "2026-04-18-v2"
+DEMO_OBJECT_TARGET = 540
+
+CATEGORIES = ["Образование", "Здравоохранение", "ЖКХ", "Культура"]
+STATUSES = ["В работе", "План", "Завершен", "Пауза"]
+DISTRICTS = [
+    "городской округ Биробиджан",
+    "Биробиджанский район",
+    "Ленинский район",
+    "Облученский район",
+    "Октябрьский район",
+    "Смидовичский район",
+]
+
+DEFAULT_ADMIN_USERNAME = os.environ.get("EAO_ADMIN_USERNAME", "admin")
+DEFAULT_ADMIN_PASSWORD = os.environ.get("EAO_ADMIN_PASSWORD", "admin12345")
+DEFAULT_ADMIN_ACCOUNTS = [
+    (DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD),
+    ("editor", os.environ.get("EAO_EDITOR_PASSWORD", "editor12345")),
+    ("monitor", os.environ.get("EAO_MONITOR_PASSWORD", "monitor12345")),
+]
+
+
+def utc_now_iso() -> str:
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+def connect_db() -> sqlite3.Connection:
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+@contextmanager
+def db_cursor(commit: bool = False) -> Iterator[sqlite3.Connection]:
+    connection = connect_db()
+    try:
+        yield connection
+        if commit:
+            connection.commit()
+    finally:
+        connection.close()
+
+
+def initialize_database() -> None:
+    with db_cursor(commit=True) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS app_state (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS admins (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS objects (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                district TEXT NOT NULL,
+                locality TEXT NOT NULL,
+                status TEXT NOT NULL,
+                year TEXT NOT NULL,
+                stage TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                responsible TEXT NOT NULL DEFAULT '',
+                customer TEXT NOT NULL DEFAULT '',
+                supervisor TEXT NOT NULL DEFAULT '',
+                contractor TEXT NOT NULL DEFAULT '',
+                progress INTEGER NOT NULL DEFAULT 0,
+                start_date TEXT NOT NULL DEFAULT '',
+                deadline TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT '',
+                budget TEXT NOT NULL DEFAULT '',
+                risk TEXT NOT NULL DEFAULT '',
+                tags_json TEXT NOT NULL DEFAULT '[]',
+                photos_json TEXT NOT NULL DEFAULT '[]',
+                likes INTEGER NOT NULL DEFAULT 0,
+                dislikes INTEGER NOT NULL DEFAULT 0,
+                map_x REAL,
+                map_y REAL,
+                modified_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_objects_name ON objects(name);
+            CREATE INDEX IF NOT EXISTS idx_objects_locality ON objects(locality);
+            CREATE INDEX IF NOT EXISTS idx_objects_district ON objects(district);
+            CREATE INDEX IF NOT EXISTS idx_objects_category ON objects(category);
+            CREATE INDEX IF NOT EXISTS idx_objects_status ON objects(status);
+
+            CREATE TABLE IF NOT EXISTS object_feedback_votes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                object_id INTEGER NOT NULL,
+                ip_hash TEXT NOT NULL,
+                vote TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (object_id) REFERENCES objects(id) ON DELETE CASCADE,
+                UNIQUE(object_id, ip_hash)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_object_feedback_votes_object_id
+                ON object_feedback_votes(object_id);
+            CREATE INDEX IF NOT EXISTS idx_object_feedback_votes_ip_hash
+                ON object_feedback_votes(ip_hash);
+
+            CREATE TABLE IF NOT EXISTS admin_audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                admin_id INTEGER,
+                username TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                entity_type TEXT NOT NULL DEFAULT '',
+                entity_id INTEGER,
+                entity_label TEXT NOT NULL DEFAULT '',
+                district TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT '',
+                ip_hash TEXT NOT NULL DEFAULT '',
+                user_agent TEXT NOT NULL DEFAULT '',
+                details_json TEXT NOT NULL DEFAULT '{}',
+                FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE SET NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_admin_audit_created_at
+                ON admin_audit_log(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_admin_audit_action
+                ON admin_audit_log(action);
+            CREATE INDEX IF NOT EXISTS idx_admin_audit_username
+                ON admin_audit_log(username);
+            CREATE INDEX IF NOT EXISTS idx_admin_audit_district
+                ON admin_audit_log(district);
+            """
+        )
+        _seed_admin_accounts(connection)
+        _bootstrap_demo_dataset(connection)
+
+
+def _seed_admin_accounts(connection: sqlite3.Connection) -> None:
+    now = utc_now_iso()
+    for username, password in DEFAULT_ADMIN_ACCOUNTS:
+        if not username:
+            continue
+        existing = connection.execute(
+            "SELECT id FROM admins WHERE username = ?",
+            (username,),
+        ).fetchone()
+        if existing:
+            continue
+        connection.execute(
+            """
+            INSERT INTO admins (username, password_hash, created_at)
+            VALUES (?, ?, ?)
+            """,
+            (username, generate_password_hash(password), now),
+        )
+
+
+def _bootstrap_demo_dataset(connection: sqlite3.Connection) -> None:
+    version = _get_state(connection, "demo_seed_version")
+    if version == CURRENT_DEMO_SEED_VERSION:
+        return
+
+    objects_count = int(connection.execute("SELECT COUNT(*) FROM objects").fetchone()[0])
+    votes_count = int(connection.execute("SELECT COUNT(*) FROM object_feedback_votes").fetchone()[0])
+    audit_count = int(connection.execute("SELECT COUNT(*) FROM admin_audit_log").fetchone()[0])
+    if objects_count and (votes_count or audit_count):
+        return
+    if objects_count > 0 and objects_count > DEMO_OBJECT_TARGET:
+        return
+
+    _seed_demo_dataset(connection)
+
+
+def reseed_demo_dataset(force: bool = True) -> None:
+    with db_cursor(commit=True) as connection:
+        if force:
+            connection.execute("DELETE FROM object_feedback_votes")
+            connection.execute("DELETE FROM admin_audit_log")
+            connection.execute("DELETE FROM objects")
+            connection.execute("DELETE FROM sqlite_sequence WHERE name IN ('objects', 'object_feedback_votes', 'admin_audit_log')")
+        _seed_admin_accounts(connection)
+        _seed_demo_dataset(connection)
+
+
+def _seed_demo_dataset(connection: sqlite3.Connection) -> None:
+    now = datetime.now(UTC).replace(microsecond=0)
+    rows = []
+    for item in default_repair_objects(target_count=DEMO_OBJECT_TARGET):
+        row = _object_payload_from_dict(item, modified_at=now.isoformat())
+        row["likes"] = 0
+        row["dislikes"] = 0
+        rows.append(row)
+
+    connection.execute("DELETE FROM object_feedback_votes")
+    connection.execute("DELETE FROM admin_audit_log")
+    connection.execute("DELETE FROM objects")
+    connection.execute("DELETE FROM sqlite_sequence WHERE name IN ('objects', 'object_feedback_votes', 'admin_audit_log')")
+    connection.executemany(
+        """
+        INSERT INTO objects (
+            name, category, district, locality, status, year, stage, description,
+            responsible, customer, supervisor, contractor, progress, start_date,
+            deadline, updated_at, budget, risk, tags_json, photos_json, likes, dislikes, map_x, map_y, modified_at
+        )
+        VALUES (
+            :name, :category, :district, :locality, :status, :year, :stage, :description,
+            :responsible, :customer, :supervisor, :contractor, :progress, :start_date,
+            :deadline, :updated_at, :budget, :risk, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :modified_at
+        )
+        """,
+        rows,
+    )
+
+    admin_rows = connection.execute(
+        "SELECT id, username FROM admins ORDER BY id ASC"
+    ).fetchall()
+    object_rows = connection.execute(
+        "SELECT id, name, category, district, status, modified_at FROM objects ORDER BY id ASC"
+    ).fetchall()
+
+    _seed_feedback_votes(connection, object_rows, now)
+    _sync_feedback_counts(connection)
+    _seed_audit_log(connection, admin_rows, object_rows, now)
+    _set_state(connection, "demo_seed_version", CURRENT_DEMO_SEED_VERSION)
+
+
+def _seed_feedback_votes(
+    connection: sqlite3.Connection,
+    object_rows: list[sqlite3.Row],
+    now: datetime,
+) -> None:
+    votes_payload: list[tuple[int, str, str, str]] = []
+    for row in object_rows:
+        object_id = int(row["id"])
+        likes_target = (object_id * 3) % 13
+        dislikes_target = object_id % 4
+        for index in range(likes_target):
+            created_at = (now - timedelta(days=(object_id + index) % 110)).isoformat()
+            ip_hash = hash_feedback_ip(f"198.51.100.{(object_id + index) % 250 + 1}")
+            votes_payload.append((object_id, ip_hash, "like", created_at))
+        for index in range(dislikes_target):
+            created_at = (now - timedelta(days=(object_id + index + 17) % 140)).isoformat()
+            ip_hash = hash_feedback_ip(f"203.0.113.{(object_id + index + 41) % 250 + 1}")
+            votes_payload.append((object_id, ip_hash, "dislike", created_at))
+
+    connection.executemany(
+        """
+        INSERT INTO object_feedback_votes (object_id, ip_hash, vote, created_at)
+        VALUES (?, ?, ?, ?)
+        """,
+        votes_payload,
+    )
+
+
+def _sync_feedback_counts(connection: sqlite3.Connection) -> None:
+    connection.execute("UPDATE objects SET likes = 0, dislikes = 0")
+    connection.execute(
+        """
+        UPDATE objects
+        SET likes = (
+            SELECT COUNT(*) FROM object_feedback_votes
+            WHERE vote = 'like' AND object_id = objects.id
+        ),
+        dislikes = (
+            SELECT COUNT(*) FROM object_feedback_votes
+            WHERE vote = 'dislike' AND object_id = objects.id
+        )
+        """
+    )
+
+
+def _seed_audit_log(
+    connection: sqlite3.Connection,
+    admin_rows: list[sqlite3.Row],
+    object_rows: list[sqlite3.Row],
+    now: datetime,
+) -> None:
+    if not admin_rows:
+        return
+    admin_cycle = [dict(row) for row in admin_rows]
+    payload: list[tuple[Any, ...]] = []
+    action_cycle = [
+        "login_success",
+        "object_create",
+        "object_update",
+        "object_delete",
+        "map_regenerate",
+        "public_feedback_vote",
+        "logout",
+    ]
+    for index, object_row in enumerate(object_rows[:180]):
+        admin = admin_cycle[index % len(admin_cycle)]
+        action = action_cycle[index % len(action_cycle)]
+        created_at = (now - timedelta(hours=index * 3)).isoformat()
+        object_id = int(object_row["id"])
+        district = str(object_row["district"])
+        category = str(object_row["category"])
+        status = str(object_row["status"])
+        ip_hash = hash_feedback_ip(f"10.0.0.{(index % 220) + 1}") if action == "public_feedback_vote" else ""
+        details: dict[str, Any]
+        if action == "object_update":
+            details = {
+                "changed_fields": [
+                    {
+                        "field": "status",
+                        "before": STATUSES[index % len(STATUSES)],
+                        "after": status,
+                    },
+                    {
+                        "field": "updated_at",
+                        "before": f"II кв. {2024 + (index % 2)}",
+                        "after": str(object_row["modified_at"]),
+                    },
+                ]
+            }
+        elif action == "public_feedback_vote":
+            details = {
+                "vote": "like" if index % 4 else "dislike",
+                "source": "public_map",
+            }
+        else:
+            details = {"note": f"Тестовое событие {action}"}
+        payload.append(
+            (
+                created_at,
+                admin["id"] if action != "public_feedback_vote" else None,
+                admin["username"] if action != "public_feedback_vote" else "public",
+                action,
+                "object" if action not in {"login_success", "logout", "map_regenerate"} else "system",
+                object_id if action not in {"login_success", "logout", "map_regenerate"} else None,
+                str(object_row["name"]) if action not in {"login_success", "logout", "map_regenerate"} else "",
+                district if action not in {"login_success", "logout"} else "",
+                category if action not in {"login_success", "logout"} else "",
+                status if action not in {"login_success", "logout"} else "",
+                ip_hash,
+                "demo-seed/1.0",
+                json.dumps(details, ensure_ascii=False),
+            )
+        )
+
+    connection.executemany(
+        """
+        INSERT INTO admin_audit_log (
+            created_at, admin_id, username, action, entity_type, entity_id, entity_label,
+            district, category, status, ip_hash, user_agent, details_json
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        payload,
+    )
+
+
+def _get_state(connection: sqlite3.Connection, key: str) -> str | None:
+    row = connection.execute(
+        "SELECT value FROM app_state WHERE key = ?",
+        (key,),
+    ).fetchone()
+    return str(row["value"]) if row else None
+
+
+def _set_state(connection: sqlite3.Connection, key: str, value: str) -> None:
+    connection.execute(
+        """
+        INSERT INTO app_state (key, value)
+        VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (key, value),
+    )
+
+
+def _object_payload_from_dict(data: dict[str, object], modified_at: str | None = None) -> dict[str, object]:
+    return {
+        "name": str(data.get("name", "")).strip(),
+        "category": str(data.get("category", "")).strip(),
+        "district": str(data.get("district", "")).strip(),
+        "locality": str(data.get("locality", "")).strip(),
+        "status": str(data.get("status", "")).strip(),
+        "year": str(data.get("year", "")).strip(),
+        "stage": str(data.get("stage", "")).strip(),
+        "description": str(data.get("description", "")).strip(),
+        "responsible": str(data.get("responsible", "")).strip(),
+        "customer": str(data.get("customer", "")).strip(),
+        "supervisor": str(data.get("supervisor", "")).strip(),
+        "contractor": str(data.get("contractor", "")).strip(),
+        "progress": max(0, min(100, int(data.get("progress", 0) or 0))),
+        "start_date": str(data.get("start_date", "")).strip(),
+        "deadline": str(data.get("deadline", "")).strip(),
+        "updated_at": str(data.get("updated_at", "")).strip(),
+        "budget": str(data.get("budget", "")).strip(),
+        "risk": str(data.get("risk", "")).strip(),
+        "tags_json": json.dumps(list(data.get("tags", []) or []), ensure_ascii=False),
+        "photos_json": json.dumps(list(data.get("photos", []) or []), ensure_ascii=False),
+        "likes": max(0, int(data.get("likes", 0) or 0)),
+        "dislikes": max(0, int(data.get("dislikes", 0) or 0)),
+        "map_x": data.get("map_x"),
+        "map_y": data.get("map_y"),
+        "modified_at": modified_at or utc_now_iso(),
+    }
+
+
+def _row_to_object(row: sqlite3.Row, with_frontend_id: bool = False) -> dict[str, object]:
+    item = {
+        "db_id": int(row["id"]),
+        "name": row["name"],
+        "category": row["category"],
+        "district": row["district"],
+        "locality": row["locality"],
+        "status": row["status"],
+        "year": row["year"],
+        "stage": row["stage"],
+        "description": row["description"],
+        "responsible": row["responsible"],
+        "customer": row["customer"],
+        "supervisor": row["supervisor"],
+        "contractor": row["contractor"],
+        "progress": int(row["progress"]),
+        "start_date": row["start_date"],
+        "deadline": row["deadline"],
+        "updated_at": row["updated_at"],
+        "budget": row["budget"],
+        "risk": row["risk"],
+        "tags": json.loads(row["tags_json"] or "[]"),
+        "photos": json.loads(row["photos_json"] or "[]"),
+        "likes": int(row["likes"] or 0),
+        "dislikes": int(row["dislikes"] or 0),
+        "map_x": row["map_x"],
+        "map_y": row["map_y"],
+        "modified_at": row["modified_at"],
+    }
+    if with_frontend_id:
+        item["id"] = f"db-{row['id']}"
+    return item
+
+
+def _summary_from_object(item: dict[str, object]) -> dict[str, object]:
+    photos = list(item.get("photos", []) or [])
+    cover_photo = photos[0] if photos else {}
+    description = str(item.get("description", "")).strip()
+    description_preview = description[:180].rstrip()
+    if len(description) > 180:
+        description_preview = f"{description_preview}…"
+    return {
+        "id": item.get("id"),
+        "db_id": item.get("db_id"),
+        "name": item.get("name"),
+        "category": item.get("category"),
+        "district": item.get("district"),
+        "locality": item.get("locality"),
+        "status": item.get("status"),
+        "year": item.get("year"),
+        "stage": item.get("stage"),
+        "progress": item.get("progress"),
+        "updated_at": item.get("updated_at"),
+        "description_preview": description_preview,
+        "likes": item.get("likes", 0),
+        "dislikes": item.get("dislikes", 0),
+        "map_x": item.get("map_x"),
+        "map_y": item.get("map_y"),
+        "cover_photo": cover_photo,
+        "photos_count": len(photos),
+    }
+
+
+def hash_feedback_ip(ip_address: str | None) -> str:
+    normalized = str(ip_address or "").split(",")[0].strip()
+    return sha256(normalized.encode("utf-8")).hexdigest() if normalized else ""
+
+
+def fetch_objects_for_map() -> list[dict[str, object]]:
+    with db_cursor() as connection:
+        rows = connection.execute(
+            "SELECT * FROM objects ORDER BY name COLLATE NOCASE ASC"
+        ).fetchall()
+    return [_row_to_object(row, with_frontend_id=True) for row in rows]
+
+
+def list_public_objects() -> list[dict[str, object]]:
+    return [_summary_from_object(item) for item in fetch_objects_for_map()]
+
+
+def get_public_object_detail(object_id: int) -> dict[str, object] | None:
+    item = get_object(object_id, with_frontend_id=True)
+    return item if item else None
+
+
+def list_objects(search_query: str = "") -> list[dict[str, object]]:
+    search = str(search_query or "").strip()
+    sql = "SELECT * FROM objects"
+    params: list[object] = []
+    if search:
+        sql += " WHERE name LIKE ? OR locality LIKE ? OR district LIKE ? OR category LIKE ?"
+        token = f"%{search}%"
+        params.extend([token, token, token, token])
+    sql += " ORDER BY modified_at DESC, name COLLATE NOCASE ASC"
+    with db_cursor() as connection:
+        rows = connection.execute(sql, params).fetchall()
+    return [_row_to_object(row) for row in rows]
+
+
+def get_object(object_id: int, with_frontend_id: bool = False) -> dict[str, object] | None:
+    with db_cursor() as connection:
+        row = connection.execute(
+            "SELECT * FROM objects WHERE id = ?",
+            (object_id,),
+        ).fetchone()
+    return _row_to_object(row, with_frontend_id=with_frontend_id) if row else None
+
+
+def create_object(data: dict[str, object]) -> int:
+    payload = _object_payload_from_dict(data)
+    with db_cursor(commit=True) as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO objects (
+                name, category, district, locality, status, year, stage, description,
+                responsible, customer, supervisor, contractor, progress, start_date,
+                deadline, updated_at, budget, risk, tags_json, photos_json, likes, dislikes, map_x, map_y, modified_at
+            )
+            VALUES (
+                :name, :category, :district, :locality, :status, :year, :stage, :description,
+                :responsible, :customer, :supervisor, :contractor, :progress, :start_date,
+                :deadline, :updated_at, :budget, :risk, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :modified_at
+            )
+            """,
+            payload,
+        )
+        return int(cursor.lastrowid)
+
+
+def update_object(object_id: int, data: dict[str, object]) -> None:
+    payload = _object_payload_from_dict(data)
+    payload["id"] = object_id
+    with db_cursor(commit=True) as connection:
+        connection.execute(
+            """
+            UPDATE objects
+            SET
+                name = :name,
+                category = :category,
+                district = :district,
+                locality = :locality,
+                status = :status,
+                year = :year,
+                stage = :stage,
+                description = :description,
+                responsible = :responsible,
+                customer = :customer,
+                supervisor = :supervisor,
+                contractor = :contractor,
+                progress = :progress,
+                start_date = :start_date,
+                deadline = :deadline,
+                updated_at = :updated_at,
+                budget = :budget,
+                risk = :risk,
+                tags_json = :tags_json,
+                photos_json = :photos_json,
+                likes = :likes,
+                dislikes = :dislikes,
+                map_x = :map_x,
+                map_y = :map_y,
+                modified_at = :modified_at
+            WHERE id = :id
+            """,
+            payload,
+        )
+
+
+def delete_object(object_id: int) -> None:
+    with db_cursor(commit=True) as connection:
+        connection.execute("DELETE FROM objects WHERE id = ?", (object_id,))
+
+
+def get_admin_by_username(username: str) -> dict[str, object] | None:
+    with db_cursor() as connection:
+        row = connection.execute(
+            "SELECT * FROM admins WHERE username = ?",
+            (username,),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": int(row["id"]),
+        "username": row["username"],
+        "password_hash": row["password_hash"],
+    }
+
+
+def get_admin(admin_id: int) -> dict[str, object] | None:
+    with db_cursor() as connection:
+        row = connection.execute(
+            "SELECT id, username FROM admins WHERE id = ?",
+            (admin_id,),
+        ).fetchone()
+    return {"id": int(row["id"]), "username": row["username"]} if row else None
+
+
+def list_admins() -> list[dict[str, object]]:
+    with db_cursor() as connection:
+        rows = connection.execute(
+            "SELECT id, username, created_at FROM admins ORDER BY username COLLATE NOCASE ASC"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def verify_admin_credentials(username: str, password: str) -> dict[str, object] | None:
+    admin = get_admin_by_username(username)
+    if not admin:
+        return None
+    if not check_password_hash(str(admin["password_hash"]), password):
+        return None
+    return {"id": int(admin["id"]), "username": str(admin["username"])}
+
+
+def log_audit_event(
+    *,
+    action: str,
+    admin_id: int | None = None,
+    username: str = "",
+    entity_type: str = "",
+    entity_id: int | None = None,
+    entity_label: str = "",
+    district: str = "",
+    category: str = "",
+    status: str = "",
+    ip_address: str | None = None,
+    user_agent: str = "",
+    details: dict[str, object] | None = None,
+) -> None:
+    with db_cursor(commit=True) as connection:
+        connection.execute(
+            """
+            INSERT INTO admin_audit_log (
+                created_at, admin_id, username, action, entity_type, entity_id, entity_label,
+                district, category, status, ip_hash, user_agent, details_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                utc_now_iso(),
+                admin_id,
+                username,
+                action,
+                entity_type,
+                entity_id,
+                entity_label,
+                district,
+                category,
+                status,
+                hash_feedback_ip(ip_address),
+                user_agent[:255],
+                json.dumps(details or {}, ensure_ascii=False),
+            ),
+        )
+
+
+def list_audit_log(filters: dict[str, object] | None = None, limit: int = 200) -> list[dict[str, object]]:
+    settings = filters or {}
+    sql = """
+        SELECT *
+        FROM admin_audit_log
+        WHERE 1 = 1
+    """
+    params: list[object] = []
+    if settings.get("username"):
+        sql += " AND username = ?"
+        params.append(str(settings["username"]))
+    if settings.get("action"):
+        sql += " AND action = ?"
+        params.append(str(settings["action"]))
+    if settings.get("entity_type"):
+        sql += " AND entity_type = ?"
+        params.append(str(settings["entity_type"]))
+    if settings.get("district"):
+        sql += " AND district = ?"
+        params.append(str(settings["district"]))
+    if settings.get("category"):
+        sql += " AND category = ?"
+        params.append(str(settings["category"]))
+    if settings.get("status"):
+        sql += " AND status = ?"
+        params.append(str(settings["status"]))
+    if settings.get("q"):
+        token = f"%{str(settings['q']).strip()}%"
+        sql += " AND (entity_label LIKE ? OR details_json LIKE ? OR username LIKE ?)"
+        params.extend([token, token, token])
+    if settings.get("since"):
+        sql += " AND created_at >= ?"
+        params.append(str(settings["since"]))
+    if settings.get("until"):
+        sql += " AND created_at <= ?"
+        params.append(str(settings["until"]))
+    sql += " ORDER BY created_at DESC LIMIT ?"
+    params.append(max(20, min(int(limit), 500)))
+
+    with db_cursor() as connection:
+        rows = connection.execute(sql, params).fetchall()
+    return [_row_to_audit_event(row) for row in rows]
+
+
+def _row_to_audit_event(row: sqlite3.Row) -> dict[str, object]:
+    details = json.loads(row["details_json"] or "{}")
+    return {
+        "id": int(row["id"]),
+        "created_at": row["created_at"],
+        "admin_id": row["admin_id"],
+        "username": row["username"],
+        "action": row["action"],
+        "entity_type": row["entity_type"],
+        "entity_id": row["entity_id"],
+        "entity_label": row["entity_label"],
+        "district": row["district"],
+        "category": row["category"],
+        "status": row["status"],
+        "ip_hash": row["ip_hash"],
+        "user_agent": row["user_agent"],
+        "details": details,
+    }
+
+
+def get_object_stats() -> dict[str, object]:
+    with db_cursor() as connection:
+        total = int(connection.execute("SELECT COUNT(*) FROM objects").fetchone()[0])
+        by_category = {
+            row["category"]: int(row["count"])
+            for row in connection.execute(
+                "SELECT category, COUNT(*) AS count FROM objects GROUP BY category ORDER BY category COLLATE NOCASE"
+            ).fetchall()
+        }
+        by_status = {
+            row["status"]: int(row["count"])
+            for row in connection.execute(
+                "SELECT status, COUNT(*) AS count FROM objects GROUP BY status ORDER BY status COLLATE NOCASE"
+            ).fetchall()
+        }
+    return {"total": total, "by_category": by_category, "by_status": by_status}
+
+
+def get_monitoring_snapshot(filters: dict[str, object] | None = None) -> dict[str, object]:
+    settings = filters or {}
+    audit_rows = list_audit_log(settings, limit=120)
+    now = datetime.now(UTC)
+    with db_cursor() as connection:
+        total_objects = int(connection.execute("SELECT COUNT(*) FROM objects").fetchone()[0])
+        feedback_totals_row = connection.execute(
+            "SELECT COALESCE(SUM(likes), 0) AS likes, COALESCE(SUM(dislikes), 0) AS dislikes FROM objects"
+        ).fetchone()
+        updated_24h = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM objects WHERE modified_at >= ?",
+                ((now - timedelta(days=1)).isoformat(),),
+            ).fetchone()[0]
+        )
+        updated_7d = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM objects WHERE modified_at >= ?",
+                ((now - timedelta(days=7)).isoformat(),),
+            ).fetchone()[0]
+        )
+        audit_24h = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM admin_audit_log WHERE created_at >= ?",
+                ((now - timedelta(days=1)).isoformat(),),
+            ).fetchone()[0]
+        )
+        votes_24h = int(
+            connection.execute(
+                """
+                SELECT COUNT(*)
+                FROM admin_audit_log
+                WHERE created_at >= ? AND action = 'public_feedback_vote'
+                """,
+                ((now - timedelta(days=1)).isoformat(),),
+            ).fetchone()[0]
+        )
+        districts = [
+            {"district": row["district"], "count": int(row["count"])}
+            for row in connection.execute(
+                """
+                SELECT district, COUNT(*) AS count
+                FROM objects
+                GROUP BY district
+                ORDER BY count DESC, district COLLATE NOCASE ASC
+                LIMIT 6
+                """
+            ).fetchall()
+        ]
+        admins = [
+            {"username": row["username"], "count": int(row["count"])}
+            for row in connection.execute(
+                """
+                SELECT username, COUNT(*) AS count
+                FROM admin_audit_log
+                WHERE username != 'public'
+                GROUP BY username
+                ORDER BY count DESC, username COLLATE NOCASE ASC
+                LIMIT 6
+                """
+            ).fetchall()
+        ]
+        action_breakdown = [
+            {"action": row["action"], "count": int(row["count"])}
+            for row in connection.execute(
+                """
+                SELECT action, COUNT(*) AS count
+                FROM admin_audit_log
+                GROUP BY action
+                ORDER BY count DESC, action ASC
+                LIMIT 8
+                """
+            ).fetchall()
+        ]
+
+    return {
+        "total_objects": total_objects,
+        "updated_24h": updated_24h,
+        "updated_7d": updated_7d,
+        "audit_24h": audit_24h,
+        "votes_24h": votes_24h,
+        "feedback_totals": {
+            "likes": int(feedback_totals_row["likes"] or 0),
+            "dislikes": int(feedback_totals_row["dislikes"] or 0),
+        },
+        "stats": get_object_stats(),
+        "top_districts": districts,
+        "top_admins": admins,
+        "action_breakdown": action_breakdown,
+        "recent_events": audit_rows[:12],
+        "audit_rows": audit_rows,
+    }
+
+
+def get_public_object_feedback(object_id: int, ip_address: str | None = None) -> dict[str, object] | None:
+    ip_hash = hash_feedback_ip(ip_address)
+    with db_cursor() as connection:
+        row = connection.execute(
+            "SELECT likes, dislikes FROM objects WHERE id = ?",
+            (object_id,),
+        ).fetchone()
+        if not row:
+            return None
+        existing_vote = None
+        if ip_hash:
+            existing_row = connection.execute(
+                "SELECT vote FROM object_feedback_votes WHERE object_id = ? AND ip_hash = ?",
+                (object_id, ip_hash),
+            ).fetchone()
+            existing_vote = str(existing_row["vote"]) if existing_row else None
+    return {
+        "likes": int(row["likes"] or 0),
+        "dislikes": int(row["dislikes"] or 0),
+        "can_vote": existing_vote is None,
+        "user_vote": existing_vote,
+    }
+
+
+def add_object_feedback(object_id: int, vote: str, ip_address: str | None) -> tuple[str, dict[str, object]] | None:
+    if vote not in {"like", "dislike"}:
+        raise ValueError("vote must be 'like' or 'dislike'")
+    ip_hash = hash_feedback_ip(ip_address)
+    if not ip_hash:
+        raise ValueError("ip_address is required for feedback")
+
+    with db_cursor(commit=True) as connection:
+        object_row = connection.execute(
+            "SELECT likes, dislikes FROM objects WHERE id = ?",
+            (object_id,),
+        ).fetchone()
+        if not object_row:
+            return None
+        existing_vote = connection.execute(
+            "SELECT vote FROM object_feedback_votes WHERE object_id = ? AND ip_hash = ?",
+            (object_id, ip_hash),
+        ).fetchone()
+        if existing_vote:
+            return (
+                "already_voted",
+                {
+                    "likes": int(object_row["likes"] or 0),
+                    "dislikes": int(object_row["dislikes"] or 0),
+                    "can_vote": False,
+                    "user_vote": str(existing_vote["vote"]),
+                },
+            )
+        connection.execute(
+            """
+            INSERT INTO object_feedback_votes (object_id, ip_hash, vote, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (object_id, ip_hash, vote, utc_now_iso()),
+        )
+        column = "likes" if vote == "like" else "dislikes"
+        connection.execute(
+            f"""
+            UPDATE objects
+            SET {column} = {column} + 1,
+                modified_at = ?
+            WHERE id = ?
+            """,
+            (utc_now_iso(), object_id),
+        )
+        refreshed = connection.execute(
+            "SELECT likes, dislikes FROM objects WHERE id = ?",
+            (object_id,),
+        ).fetchone()
+    return (
+        "created",
+        {
+            "likes": int(refreshed["likes"] or 0),
+            "dislikes": int(refreshed["dislikes"] or 0),
+            "can_vote": False,
+            "user_vote": vote,
+        },
+    )
+
+
+def sync_object_map_positions(items: list[dict[str, object]]) -> None:
+    updates: list[tuple[object, object, int]] = []
+    for item in items:
+        object_id = int(item.get("db_id") or 0)
+        if object_id <= 0:
+            continue
+        updates.append((item.get("map_x"), item.get("map_y"), object_id))
+    if not updates:
+        return
+    with db_cursor(commit=True) as connection:
+        connection.executemany(
+            """
+            UPDATE objects
+            SET map_x = ?, map_y = ?
+            WHERE id = ?
+            """,
+            updates,
+        )
+
+
+def diff_object_payload(before: dict[str, object], after: dict[str, object]) -> list[dict[str, object]]:
+    tracked_fields = [
+        "name",
+        "category",
+        "district",
+        "locality",
+        "status",
+        "year",
+        "stage",
+        "description",
+        "responsible",
+        "customer",
+        "supervisor",
+        "contractor",
+        "progress",
+        "start_date",
+        "deadline",
+        "updated_at",
+        "budget",
+        "risk",
+        "tags",
+        "photos",
+        "map_x",
+        "map_y",
+    ]
+    changes: list[dict[str, object]] = []
+    for field in tracked_fields:
+        previous = before.get(field)
+        current = after.get(field)
+        if previous != current:
+            changes.append({"field": field, "before": previous, "after": current})
+    return changes

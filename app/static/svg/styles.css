@@ -1,0 +1,202 @@
+text {
+  font-family: "Onest", "Segoe UI", Arial, sans-serif;
+  text-rendering: geometricPrecision;
+  letter-spacing: 0.02px;
+}
+
+svg,
+svg * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#map-stage,
+#map-camera {
+  transform-origin: center center;
+}
+
+.district-fill {
+  cursor: pointer;
+  transition: fill-opacity 0.24s ease, fill 0.24s ease;
+}
+
+.district-fill.is-muted {
+  fill: #d5d9df !important;
+  fill-opacity: 0.82 !important;
+}
+
+.district-border {
+  cursor: pointer;
+  transition: stroke 0.22s ease, stroke-opacity 0.22s ease;
+  vector-effect: non-scaling-stroke;
+}
+
+.district-border.is-muted {
+  stroke: #f3f5f7 !important;
+  stroke-opacity: 0.92 !important;
+}
+
+.district-label {
+  font-size: 20px;
+  font-weight: 700;
+  fill: rgba(93, 56, 8, 0.8);
+  text-anchor: middle;
+  dominant-baseline: middle;
+  paint-order: stroke;
+  stroke: rgba(255, 250, 242, 0.92);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: fill 0.2s ease, opacity 0.2s ease;
+}
+
+.district-label.is-muted {
+  fill: #7d8792;
+}
+
+.district-label.is-active {
+  fill: #4b260b;
+}
+
+.district-zone {
+  cursor: pointer;
+  pointer-events: all;
+  transition: stroke 0.18s ease, stroke-width 0.18s ease;
+  vector-effect: non-scaling-stroke;
+}
+
+.district-zone:not(.is-active):hover {
+  stroke: rgba(95, 58, 19, 0.42);
+  stroke-width: 4.4;
+}
+
+.district-zone.is-active {
+  stroke: transparent;
+}
+
+.inactive-district-overlay {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.24s ease;
+}
+
+.inactive-district-overlay.is-visible {
+  opacity: 1;
+}
+
+.road-casing-line,
+.road-fill-line,
+.rail-line {
+  pointer-events: none;
+  shape-rendering: optimizeSpeed;
+  vector-effect: non-scaling-stroke;
+}
+
+.rail-line {
+  stroke-dasharray: 5 4;
+}
+
+.settlement-city,
+.settlement-town,
+.settlement-village,
+.settlement-hamlet,
+.settlement-default {
+  fill: #2f3437;
+  stroke: rgba(255, 249, 240, 0.9);
+  stroke-width: 1.2;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.settlement-label {
+  fill: #2f3437;
+  paint-order: stroke;
+  stroke: rgba(255, 250, 242, 0.88);
+  stroke-width: 3.2;
+  stroke-linejoin: round;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.size-15 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.size-12 {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.active-district-outline {
+  stroke: #7c1f1f;
+  stroke-opacity: 0;
+  stroke-width: 0;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.district-chart-slot {
+  pointer-events: all;
+  cursor: pointer;
+  transition: opacity 0.22s ease;
+}
+
+.district-chart-slot.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.district-chart-slot.is-muted {
+  opacity: 0.24;
+}
+
+.district-chart-base {
+  fill: rgba(255, 255, 255, 0.84);
+  stroke: rgba(96, 82, 60, 0.18);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.district-chart-segment {
+  opacity: 0.97;
+}
+
+.district-chart-core {
+  fill: rgba(255, 255, 255, 0.98);
+  stroke: rgba(96, 82, 60, 0.14);
+  stroke-width: 0.9;
+  vector-effect: non-scaling-stroke;
+}
+
+.district-chart-total {
+  font-size: 12px;
+  font-weight: 800;
+  fill: #24303b;
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+
+.map-object-marker {
+  pointer-events: all;
+  cursor: pointer;
+}
+
+.map-object-marker-visual {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.map-object-marker-ring {
+  fill: rgba(255, 255, 255, 0.96);
+  stroke: rgba(36, 64, 86, 0.16);
+  stroke-width: 0.8;
+}
+
+.map-object-marker-core {
+  stroke: rgba(255, 255, 255, 0.98);
+  stroke-width: 1.2;
+}

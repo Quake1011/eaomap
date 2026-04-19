@@ -1,0 +1,175 @@
+{% extends "admin/base.html" %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block content %}
+  <section class="page-head">
+    <div>
+      <div class="eyebrow">Редактор объекта</div>
+      <h1 class="page-heading">{{ page_title }}</h1>
+      <p class="page-copy">Изменения сохраняются в SQLite, после чего карта автоматически пересобирается из базы и получает обновлённые позиции, карточки и голосование.</p>
+    </div>
+    <div class="page-head-actions">
+      <a class="button button-secondary" href="{{ url_for('admin_objects') }}">К списку</a>
+      <a class="button button-inline" href="{{ url_for('index') }}" target="_blank" rel="noreferrer">Открыть карту</a>
+    </div>
+  </section>
+
+  <form id="object-editor-form" class="editor-grid" method="post" action="{{ form_action }}">
+    <section class="panel form-section">
+      <h2 class="section-title">Основные данные</h2>
+      <div class="field-grid two-columns">
+        <label class="field field-wide">
+          <span class="field-label">Название</span>
+          <input class="field-input" type="text" name="name" value="{{ object_data.name }}" required />
+        </label>
+        <label class="field">
+          <span class="field-label">Категория</span>
+          <select class="field-input" name="category" required>
+            {% for category in categories %}
+              <option value="{{ category }}" {% if object_data.category == category %}selected{% endif %}>{{ category }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Муниципалитет</span>
+          <select class="field-input" name="district" required>
+            {% for district in districts %}
+              <option value="{{ district }}" {% if object_data.district == district %}selected{% endif %}>{{ district }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Населённый пункт</span>
+          <input class="field-input" type="text" name="locality" value="{{ object_data.locality }}" required />
+        </label>
+        <label class="field">
+          <span class="field-label">Статус</span>
+          <select class="field-input" name="status" required>
+            {% for status in statuses %}
+              <option value="{{ status }}" {% if object_data.status == status %}selected{% endif %}>{{ status }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Год</span>
+          <input class="field-input" type="text" name="year" value="{{ object_data.year }}" required />
+        </label>
+        <label class="field field-wide">
+          <span class="field-label">Текущий этап</span>
+          <input class="field-input" type="text" name="stage" value="{{ object_data.stage }}" required />
+        </label>
+        <label class="field field-wide">
+          <span class="field-label">Описание</span>
+          <textarea class="field-textarea" name="description" rows="6">{{ object_data.description }}</textarea>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel form-section">
+      <h2 class="section-title">Управление и сроки</h2>
+      <div class="field-grid two-columns">
+        <label class="field">
+          <span class="field-label">Прогресс, %</span>
+          <input class="field-input" type="number" min="0" max="100" name="progress" value="{{ object_data.progress }}" />
+        </label>
+        <label class="field">
+          <span class="field-label">Бюджет</span>
+          <input class="field-input" type="text" name="budget" value="{{ object_data.budget }}" />
+        </label>
+        <label class="field">
+          <span class="field-label">Старт</span>
+          <input class="field-input" type="text" name="start_date" value="{{ object_data.start_date }}" />
+        </label>
+        <label class="field">
+          <span class="field-label">Дедлайн</span>
+          <input class="field-input" type="text" name="deadline" value="{{ object_data.deadline }}" />
+        </label>
+        <label class="field">
+          <span class="field-label">Подпись обновления</span>
+          <input class="field-input" type="text" name="updated_at" value="{{ object_data.updated_at }}" />
+        </label>
+        <label class="field">
+          <span class="field-label">Заказчик</span>
+          <input class="field-input" type="text" name="customer" value="{{ object_data.customer }}" />
+        </label>
+        <label class="field">
+          <span class="field-label">Подрядчик</span>
+          <input class="field-input" type="text" name="contractor" value="{{ object_data.contractor }}" />
+        </label>
+        <label class="field">
+          <span class="field-label">Ответственный</span>
+          <input class="field-input" type="text" name="responsible" value="{{ object_data.responsible }}" />
+        </label>
+        <label class="field field-wide">
+          <span class="field-label">Куратор</span>
+          <input class="field-input" type="text" name="supervisor" value="{{ object_data.supervisor }}" />
+        </label>
+        <label class="field field-wide">
+          <span class="field-label">Риски и комментарий</span>
+          <textarea class="field-textarea" name="risk" rows="4">{{ object_data.risk }}</textarea>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel form-section">
+      <h2 class="section-title">Метки и позиция на карте</h2>
+      <div class="field-grid two-columns">
+        <label class="field field-wide">
+          <span class="field-label">Теги</span>
+          <input class="field-input" type="text" name="tags_text" value="{{ object_data.tags_text }}" placeholder="Через запятую" />
+        </label>
+        <label class="field">
+          <span class="field-label">map_x</span>
+          <input class="field-input" type="text" name="map_x" value="{{ object_data.map_x }}" />
+        </label>
+        <label class="field">
+          <span class="field-label">map_y</span>
+          <input class="field-input" type="text" name="map_y" value="{{ object_data.map_y }}" />
+        </label>
+      </div>
+    </section>
+
+    <section class="panel form-section panel-full">
+      <h2 class="section-title">Фотографии</h2>
+      <div class="photo-grid">
+        {% for photo in object_data.photos %}
+          <article class="photo-card">
+            <div class="photo-card-title">Фото {{ loop.index }}</div>
+            <div class="field-grid">
+              <label class="field">
+                <span class="field-label">URL</span>
+                <input class="field-input" type="url" name="photo_{{ loop.index }}_src" value="{{ photo.src }}" />
+              </label>
+              <label class="field">
+                <span class="field-label">Подпись</span>
+                <input class="field-input" type="text" name="photo_{{ loop.index }}_caption" value="{{ photo.caption }}" />
+              </label>
+              <label class="field">
+                <span class="field-label">Alt</span>
+                <input class="field-input" type="text" name="photo_{{ loop.index }}_alt" value="{{ photo.alt }}" />
+              </label>
+              <label class="field">
+                <span class="field-label">Дата</span>
+                <input class="field-input" type="text" name="photo_{{ loop.index }}_updated_at" value="{{ photo.updated_at }}" />
+              </label>
+              <label class="field">
+                <span class="field-label">Этап для фото</span>
+                <input class="field-input" type="text" name="photo_{{ loop.index }}_stage" value="{{ photo.stage }}" />
+              </label>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    </section>
+  </form>
+
+  <section class="editor-actions">
+    <button class="button button-primary" type="submit" form="object-editor-form">{{ submit_label }}</button>
+    {% if not is_new and object_data.db_id %}
+      <form method="post" action="{{ url_for('admin_object_delete', object_id=object_data.db_id) }}" onsubmit="return confirm('Удалить объект?');">
+        <button class="button button-danger" type="submit">Удалить объект</button>
+      </form>
+    {% endif %}
+  </section>
+{% endblock %}

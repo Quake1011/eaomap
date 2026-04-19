@@ -1,0 +1,5941 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Мониторинг и аудит</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/static/admin/admin.css" />
+  </head>
+  <body class="admin-page">
+    <header class="admin-topbar">
+      <div class="admin-brand-shell">
+        <div class="admin-brand">
+          <div class="admin-brand-mark">ЕАО</div>
+          <div>
+            <div class="admin-brand-title">Управление картой развития ЕАО</div>
+            <div class="admin-brand-subtitle">Объекты, мониторинг, аудит действий и пересборка map-only SVG</div>
+          </div>
+        </div>
+        
+          <nav class="admin-nav" aria-label="Основная навигация">
+            <a class="admin-nav-link is-active" href="/admin/monitoring">Мониторинг</a>
+            <a class="admin-nav-link " href="/admin/objects">Объекты</a>
+          </nav>
+        
+      </div>
+
+      <div class="admin-topbar-actions">
+        <a class="admin-link" href="/" target="_blank" rel="noreferrer">Открыть публичную карту</a>
+        
+          <div class="admin-user">admin</div>
+          <form method="post" action="/admin/logout">
+            <button class="button button-secondary" type="submit">Выйти</button>
+          </form>
+        
+      </div>
+    </header>
+
+    
+      
+        <section class="flash-stack">
+          
+            <div class="flash flash-success">Вход выполнен.</div>
+          
+        </section>
+      
+    
+
+    <main class="admin-main">
+      
+  <section class="page-head">
+    <div>
+      <div class="eyebrow">Мониторинг и аудит</div>
+      <h1 class="page-heading">Состояние данных и журнал действий</h1>
+      <p class="page-copy">Панель показывает текущий объём объектов, активность администраторов, публичные голосования, частоту пересборок карты и историю изменений по ключевым параметрам.</p>
+    </div>
+    <div class="page-head-actions">
+      <form method="post" action="/admin/regenerate">
+        <button class="button button-secondary" type="submit">Пересобрать карту</button>
+      </form>
+      <form method="post" action="/admin/reseed-demo" onsubmit="return confirm('Перезаписать тестовые данные во всех таблицах?');">
+        <button class="button button-danger" type="submit">Перезалить демо-данные</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="monitoring-grid">
+    <article class="stat-card stat-card-strong">
+      <div class="stat-label">Всего объектов</div>
+      <div class="stat-value">540</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Обновлено за 24 часа</div>
+      <div class="stat-value">540</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Обновлено за 7 дней</div>
+      <div class="stat-value">540</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Событий за 24 часа</div>
+      <div class="stat-value">12</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Голосов за 24 часа</div>
+      <div class="stat-value">3</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Лайки</div>
+      <div class="stat-value">3244</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Дизлайки</div>
+      <div class="stat-value">810</div>
+    </article>
+  </section>
+
+  <section class="monitoring-panels">
+    <article class="panel monitoring-panel">
+      <div class="section-title">Объекты по категориям</div>
+      <div class="metric-list">
+        
+          <div class="metric-row">
+            <span>Образование</span>
+            <strong>136</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>Здравоохранение</span>
+            <strong>134</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>ЖКХ</span>
+            <strong>135</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>Культура</span>
+            <strong>135</strong>
+          </div>
+        
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel">
+      <div class="section-title">Объекты по статусам</div>
+      <div class="metric-list">
+        
+          <div class="metric-row">
+            <span>В работе</span>
+            <strong>269</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>План</span>
+            <strong>135</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>Завершен</span>
+            <strong>68</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>Пауза</span>
+            <strong>68</strong>
+          </div>
+        
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel">
+      <div class="section-title">Топ районов по числу объектов</div>
+      <div class="metric-list">
+        
+          <div class="metric-row">
+            <span>городской округ Биробиджан</span>
+            <strong>91</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>Ленинский район</span>
+            <strong>90</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>Облученский район</span>
+            <strong>90</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>Октябрьский район</span>
+            <strong>90</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>Смидовичский район</span>
+            <strong>90</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>Биробиджанский район</span>
+            <strong>89</strong>
+          </div>
+        
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel">
+      <div class="section-title">Активность администраторов</div>
+      <div class="metric-list">
+        
+          <div class="metric-row">
+            <span>admin</span>
+            <strong>54</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>editor</span>
+            <strong>52</strong>
+          </div>
+        
+          <div class="metric-row">
+            <span>monitor</span>
+            <strong>51</strong>
+          </div>
+        
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel panel-span-2">
+      <div class="section-title">Распределение событий</div>
+      <div class="metric-grid">
+        
+          <div class="metric-tile">
+            <span class="metric-tile-label">login_success</span>
+            <strong class="metric-tile-value">28</strong>
+          </div>
+        
+          <div class="metric-tile">
+            <span class="metric-tile-label">public_feedback_vote</span>
+            <strong class="metric-tile-value">27</strong>
+          </div>
+        
+          <div class="metric-tile">
+            <span class="metric-tile-label">map_regenerate</span>
+            <strong class="metric-tile-value">26</strong>
+          </div>
+        
+          <div class="metric-tile">
+            <span class="metric-tile-label">object_create</span>
+            <strong class="metric-tile-value">26</strong>
+          </div>
+        
+          <div class="metric-tile">
+            <span class="metric-tile-label">object_delete</span>
+            <strong class="metric-tile-value">26</strong>
+          </div>
+        
+          <div class="metric-tile">
+            <span class="metric-tile-label">object_update</span>
+            <strong class="metric-tile-value">26</strong>
+          </div>
+        
+          <div class="metric-tile">
+            <span class="metric-tile-label">logout</span>
+            <strong class="metric-tile-value">25</strong>
+          </div>
+        
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel panel-span-2">
+      <div class="section-title">Последние ключевые события</div>
+      <div class="activity-feed">
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">login_success</span>
+              <time>2026-04-18T12:33:49+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>admin</strong>
+              <span>admin</span>
+            </div>
+            <div class="activity-copy">
+              
+              
+              
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">public_feedback_vote</span>
+              <time>2026-04-18T12:24:30+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>Амбулатория Бабстово, блок 2</strong>
+              <span>public</span>
+            </div>
+            <div class="activity-copy">
+              <span>Ленинский район</span>
+              <span>Здравоохранение</span>
+              <span>План</span>
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">public_feedback_vote</span>
+              <time>2026-04-18T12:24:30+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>Амбулатория Бабстово, блок 2</strong>
+              <span>public</span>
+            </div>
+            <div class="activity-copy">
+              <span>Ленинский район</span>
+              <span>Здравоохранение</span>
+              <span>План</span>
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">login_success</span>
+              <time>2026-04-18T12:24:30+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>admin</strong>
+              <span>admin</span>
+            </div>
+            <div class="activity-copy">
+              
+              
+              
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">login_success</span>
+              <time>2026-04-18T12:24:14+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>admin</strong>
+              <span>admin</span>
+            </div>
+            <div class="activity-copy">
+              
+              
+              
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">object_create</span>
+              <time>2026-04-18T09:24:14+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>Школа № 5</strong>
+              <span>editor</span>
+            </div>
+            <div class="activity-copy">
+              <span>городской округ Биробиджан</span>
+              <span>Образование</span>
+              <span>План</span>
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">object_update</span>
+              <time>2026-04-18T06:24:14+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>Дом культуры</strong>
+              <span>monitor</span>
+            </div>
+            <div class="activity-copy">
+              <span>Октябрьский район</span>
+              <span>Культура</span>
+              <span>План</span>
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">object_delete</span>
+              <time>2026-04-18T03:24:14+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>Центральная котельная</strong>
+              <span>admin</span>
+            </div>
+            <div class="activity-copy">
+              <span>Смидовичский район</span>
+              <span>ЖКХ</span>
+              <span>В работе</span>
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">map_regenerate</span>
+              <time>2026-04-18T00:24:14+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>editor</strong>
+              <span>editor</span>
+            </div>
+            <div class="activity-copy">
+              <span>Биробиджанский район</span>
+              <span>Образование</span>
+              <span>Завершен</span>
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">public_feedback_vote</span>
+              <time>2026-04-17T21:24:14+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>Районная больница</strong>
+              <span>public</span>
+            </div>
+            <div class="activity-copy">
+              <span>Ленинский район</span>
+              <span>Здравоохранение</span>
+              <span>Пауза</span>
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">logout</span>
+              <time>2026-04-17T18:24:14+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>admin</strong>
+              <span>admin</span>
+            </div>
+            <div class="activity-copy">
+              
+              
+              
+            </div>
+          </article>
+        
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">login_success</span>
+              <time>2026-04-17T15:24:14+00:00</time>
+            </div>
+            <div class="activity-main">
+              <strong>editor</strong>
+              <span>editor</span>
+            </div>
+            <div class="activity-copy">
+              
+              
+              
+            </div>
+          </article>
+        
+      </div>
+    </article>
+  </section>
+
+  <section class="panel">
+    <div class="section-title">Фильтры журнала</div>
+    <form class="monitoring-filters" method="get" action="/admin/monitoring">
+      <label class="field">
+        <span class="field-label">Администратор</span>
+        <select class="field-input" name="username">
+          <option value="">Все</option>
+          
+            <option value="admin" >admin</option>
+          
+            <option value="editor" >editor</option>
+          
+            <option value="monitor" >monitor</option>
+          
+          <option value="public" >public</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Действие</span>
+        <select class="field-input" name="action">
+          <option value="">Все</option>
+          
+            <option value="login_success" >login_success</option>
+          
+            <option value="login_failed" >login_failed</option>
+          
+            <option value="logout" >logout</option>
+          
+            <option value="object_create" >object_create</option>
+          
+            <option value="object_update" >object_update</option>
+          
+            <option value="object_delete" >object_delete</option>
+          
+            <option value="map_regenerate" >map_regenerate</option>
+          
+            <option value="public_feedback_vote" >public_feedback_vote</option>
+          
+            <option value="demo_reseed" >demo_reseed</option>
+          
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Тип сущности</span>
+        <select class="field-input" name="entity_type">
+          <option value="">Все</option>
+          
+            <option value="session" >session</option>
+          
+            <option value="object" >object</option>
+          
+            <option value="map" >map</option>
+          
+            <option value="seed" >seed</option>
+          
+            <option value="system" >system</option>
+          
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Район</span>
+        <select class="field-input" name="district">
+          <option value="">Все</option>
+          
+            <option value="городской округ Биробиджан" >городской округ Биробиджан</option>
+          
+            <option value="Биробиджанский район" >Биробиджанский район</option>
+          
+            <option value="Ленинский район" >Ленинский район</option>
+          
+            <option value="Облученский район" >Облученский район</option>
+          
+            <option value="Октябрьский район" >Октябрьский район</option>
+          
+            <option value="Смидовичский район" >Смидовичский район</option>
+          
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Категория</span>
+        <select class="field-input" name="category">
+          <option value="">Все</option>
+          
+            <option value="Образование" >Образование</option>
+          
+            <option value="Здравоохранение" >Здравоохранение</option>
+          
+            <option value="ЖКХ" >ЖКХ</option>
+          
+            <option value="Культура" >Культура</option>
+          
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Статус</span>
+        <select class="field-input" name="status">
+          <option value="">Все</option>
+          
+            <option value="В работе" >В работе</option>
+          
+            <option value="План" >План</option>
+          
+            <option value="Завершен" >Завершен</option>
+          
+            <option value="Пауза" >Пауза</option>
+          
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">С</span>
+        <input class="field-input" type="datetime-local" name="since" value="" />
+      </label>
+      <label class="field">
+        <span class="field-label">По</span>
+        <input class="field-input" type="datetime-local" name="until" value="" />
+      </label>
+      <label class="field field-wide">
+        <span class="field-label">Поиск</span>
+        <input class="field-input" type="search" name="q" value="" placeholder="Объект, логин, детали, текст diff" />
+      </label>
+      <div class="monitoring-filters-actions">
+        <button class="button button-primary" type="submit">Применить фильтры</button>
+        <a class="button button-secondary" href="/admin/monitoring">Сбросить</a>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="section-title">Журнал действий</div>
+    <div class="table-shell">
+      <table class="data-table audit-table">
+        <thead>
+          <tr>
+            <th>Время</th>
+            <th>Действие</th>
+            <th>Пользователь</th>
+            <th>Сущность</th>
+            <th>Параметры</th>
+            <th>Детали</th>
+          </tr>
+        </thead>
+        <tbody>
+          
+            <tr>
+              <td class="audit-time">2026-04-18T12:33:49+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+                  <div class="table-subtitle">12ca17b49af228…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">session</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <span class="table-subtitle">—</span>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-18T12:24:30+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">6d3df27f36a247…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Амбулатория Бабстово, блок 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "state": "created",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-18T12:24:30+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">6d3df27f36a247…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Амбулатория Бабстово, блок 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "state": "already_voted",
+  "vote": "dislike"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-18T12:24:30+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+                  <div class="table-subtitle">12ca17b49af228…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">session</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <span class="table-subtitle">—</span>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-18T12:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-18T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школа № 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-18T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Дом культуры</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Культура</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u043b\u0430\u043d",
+      "before": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-18T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центральная котельная</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-18T00:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Образование</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-17T21:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">a75a740cd356d0…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Районная больница</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Здравоохранение</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-17T18:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-17T15:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-17T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Теплотрасса квартала Южный</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-17T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Сельский клуб</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Культура</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "before": "\u041f\u043b\u0430\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-17T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школьный корпус</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Образование</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-17T03:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-17T00:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">a7521c5633662e…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школа Биробиджан № 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "dislike"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-16T21:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-16T18:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-16T15:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Библиотека Облучье, этап 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Культура</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-16T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Лицей Амурзет № 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-16T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Районная больница Смидович, блок 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-16T06:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Культура</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-16T03:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">6c49454dcdd640…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр образования Птичник № 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-16T00:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-15T21:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-15T18:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Библиотека Полевое, этап 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-15T15:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Детский сад Николаевка № 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Образование</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u0430\u0443\u0437\u0430",
+      "before": "\u041f\u0430\u0443\u0437\u0430",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-15T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Станция водоподготовки Биробиджан, очередь 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-15T09:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-15T06:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">8da471743b192e…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр образования Кукелево № 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-15T03:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-15T00:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-14T21:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Дом культуры Волочаевка-1, этап 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Культура</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-14T18:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Районная больница Биробиджан, блок 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-14T15:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Водозаборный узел Дубовое, очередь 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>ЖКХ</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-14T12:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-14T09:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">dbb7ea58dc74e6…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школьный корпус Облучье № 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-14T06:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-14T03:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-14T00:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Детский сад Биробиджан № 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-13T21:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">ФАП Валдгейм, блок 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Здравоохранение</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "before": "\u041f\u043b\u0430\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-13T18:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Водозаборный узел Бабстово, очередь 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-13T15:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Культура</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-13T12:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">394606f4c9a37f…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школьный корпус Амурзет № 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "dislike"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-13T09:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-13T06:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-13T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школа Птичник № 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-13T00:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">ФАП Кукелево, блок 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u043b\u0430\u043d",
+      "before": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-12T21:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Теплотрасса Хинганск, очередь 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>ЖКХ</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-12T18:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-12T15:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">6d184814e66efd…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Лицей Волочаевка-1 № 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Образование</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-12T12:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-12T09:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-12T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школа Ленинское № 7</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-12T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Поликлиника Облучье, блок 7</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u041f\u0430\u0443\u0437\u0430",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-12T00:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Теплотрасса Амурзет, очередь 7</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>ЖКХ</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-11T21:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Культура</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-11T18:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">d876fc90398ef6…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Амбулатория Биробиджан, блок 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-11T15:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-11T12:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-11T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр образования Теплоозерск № 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-11T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Поликлиника Полевое, блок 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u043b\u0430\u043d",
+      "before": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-11T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Котельная Николаевка, очередь 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-11T00:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-10T21:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">eee519ca3ec579…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Районная больница Валдгейм, блок 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Здравоохранение</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-10T18:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-10T15:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-10T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр образования Амурзет № 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-10T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Диагностический центр Волочаевка-1, блок 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u041f\u043b\u0430\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-10T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Библиотека Биробиджан, этап 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Культура</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-10T03:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-10T00:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">84d1d585afda35…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Районная больница Ленинское, блок 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "dislike"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-09T21:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-09T18:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-09T15:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школьный корпус Смидович № 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Образование</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-09T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Котельная Биробиджан, очередь 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-09T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Дом культуры Найфельд, этап 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-09T06:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-09T03:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">bf2206bf561814…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">ФАП Теплоозерск, блок 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-09T00:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-08T21:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-08T18:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Диагностический центр Биробиджан, блок 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-08T15:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Насосная станция Дубовое, очередь 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>ЖКХ</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u0430\u0443\u0437\u0430",
+      "before": "\u041f\u0430\u0443\u0437\u0430",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-08T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Дом культуры Кукелево, этап 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-08T09:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-08T06:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">59674f58b356fb…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">ФАП Полевое, блок 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-08T03:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-08T00:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-07T21:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Амбулатория Валдгейм, блок 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Здравоохранение</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-07T18:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Насосная станция Ленинское, очередь 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-07T15:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Музейный корпус Облучье, этап 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Культура</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-07T12:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-07T09:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">64872d1a1da8fd…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Поликлиника Смидович, блок 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-07T06:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-07T03:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-07T00:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Амбулатория Бабстово, блок 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-06T21:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Станция водоподготовки Теплоозерск, очередь 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>ЖКХ</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "before": "\u041f\u043b\u0430\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-06T18:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Музейный корпус Полевое, этап 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-06T15:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Образование</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-06T12:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">f3c597ea202dfe…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Теплотрасса Биробиджан, очередь 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "dislike"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-06T09:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-06T06:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-06T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Районная больница Хинганск, блок 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-06T00:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Станция водоподготовки Амурзет, очередь 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>ЖКХ</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u043b\u0430\u043d",
+      "before": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-05T21:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр творчества Волочаевка-1, этап 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Культура</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-05T18:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-05T15:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">14fb2efe85e321…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Котельная Дубовое, очередь 7</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>ЖКХ</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-05T12:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-05T09:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-05T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Районная больница Полевое, блок 7</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-05T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Водозаборный узел Смидович, очередь 7</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u041f\u0430\u0443\u0437\u0430",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-05T00:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр образования Биробиджан № 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-04T21:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Здравоохранение</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-04T18:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">b1fd967aabbd67…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Котельная Бабстово, очередь 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-04T15:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-04T12:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-04T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">ФАП Николаевка, блок 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-04T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр творчества Биробиджан, этап 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Культура</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u043b\u0430\u043d",
+      "before": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-04T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школьный корпус Птичник № 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-04T00:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-03T21:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">76c475a12d9507…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Насосная станция Хинганск, очередь 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>ЖКХ</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-03T18:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-03T15:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-03T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Водозаборный узел Биробиджан, очередь 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-03T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Сельский клуб Найфельд, этап 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u041f\u043b\u0430\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-03T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школьный корпус Ленинское № 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-03T03:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-03T00:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">5ac9ab2538a697…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Насосная станция Амурзет, очередь 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>ЖКХ</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "dislike"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-02T21:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-02T18:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-02T15:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Теплотрасса Дубовое, очередь 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>ЖКХ</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-02T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Сельский клуб Бабстово, этап 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-02T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Лицей Теплоозерск № 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-02T06:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-02T03:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">a99abf8c9bd996…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Станция водоподготовки Николаевка, очередь 2</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-02T00:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-01T21:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-01T18:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Теплотрасса Кукелево, очередь 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-01T15:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Библиотека Хинганск, этап 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Культура</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u0430\u0443\u0437\u0430",
+      "before": "\u041f\u0430\u0443\u0437\u0430",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-01T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Лицей Амурзет № 3</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-01T09:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-01T06:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">c0c2ac248d0656…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Музейный корпус Биробиджан, этап 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Культура</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-01T03:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-04-01T00:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-31T21:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Котельная Облучье, очередь 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>ЖКХ</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-31T18:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Библиотека Полевое, этап 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-31T15:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Детский сад Смидович № 4</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Образование</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-31T12:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-31T09:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">834ccc8eb610c0…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр творчества Найфельд, этап 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-31T06:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-31T03:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-31T00:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Котельная Амурзет, очередь 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>ЖКХ</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-30T21:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Дом культуры Николаевка, этап 5</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Культура</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "before": "\u041f\u043b\u0430\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-30T18:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Районная больница Биробиджан, блок 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-30T15:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>ЖКХ</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-30T12:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">cd8d652713d1d6…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр творчества Кукелево, этап 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "dislike"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-30T09:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-30T06:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-30T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Насосная станция Волочаевка-1, очередь 6</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-30T00:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Детский сад Биробиджан № 7</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u043b\u0430\u043d",
+      "before": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-29T21:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">ФАП Валдгейм, блок 7</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Здравоохранение</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-29T18:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-29T15:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">0e18037f1f949f…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Сельский клуб Облучье, этап 7</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Культура</span>
+                  <span>Пауза</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-29T12:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-29T09:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-29T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Дом культуры Биробиджан, этап 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>городской округ Биробиджан</span>
+                  <span>Культура</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-29T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школа Птичник № 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u041f\u0430\u0443\u0437\u0430",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-29T00:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">ФАП Бабстово, блок 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-28T21:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>ЖКХ</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-28T18:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">285f496900367a…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Сельский клуб Полевое, этап 8</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-28T15:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-28T12:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-28T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Музейный корпус Найфельд, этап 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Биробиджанский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-28T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Школа Кукелево № 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Образование</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u041f\u043b\u0430\u043d",
+      "before": "\u0417\u0430\u0432\u0435\u0440\u0448\u0435\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2024",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-28T03:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Поликлиника Хинганск, блок 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Здравоохранение</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-28T00:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>ЖКХ</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-27T21:24:14+00:00</td>
+              <td><span class="audit-badge">public_feedback_vote</span></td>
+              <td>
+                <div class="table-title">public</div>
+                
+                  <div class="table-subtitle">29a6eaa7923409…</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Библиотека Волочаевка-1, этап 9</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>Культура</span>
+                  <span>Завершен</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "source": "public_map",
+  "vote": "like"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-27T18:24:14+00:00</td>
+              <td><span class="audit-badge">logout</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 logout"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-27T15:24:14+00:00</td>
+              <td><span class="audit-badge">login_success</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  
+                  
+                  
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 login_success"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-27T12:24:14+00:00</td>
+              <td><span class="audit-badge">object_create</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Музейный корпус Ленинское, этап 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Ленинский район</span>
+                  <span>Культура</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_create"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-27T09:24:14+00:00</td>
+              <td><span class="audit-badge">object_update</span></td>
+              <td>
+                <div class="table-title">admin</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Центр образования Облучье № 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Облученский район</span>
+                  <span>Образование</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "changed_fields": [
+    {
+      "after": "\u0412 \u0440\u0430\u0431\u043e\u0442\u0435",
+      "before": "\u041f\u043b\u0430\u043d",
+      "field": "status"
+    },
+    {
+      "after": "2026-04-18T12:24:14+00:00",
+      "before": "II \u043a\u0432. 2025",
+      "field": "updated_at"
+    }
+  ]
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-27T06:24:14+00:00</td>
+              <td><span class="audit-badge">object_delete</span></td>
+              <td>
+                <div class="table-title">editor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">object</div>
+                <div class="table-subtitle">Поликлиника Полевое, блок 1</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Октябрьский район</span>
+                  <span>Здравоохранение</span>
+                  <span>План</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 object_delete"
+}</pre>
+                
+              </td>
+            </tr>
+          
+            <tr>
+              <td class="audit-time">2026-03-27T03:24:14+00:00</td>
+              <td><span class="audit-badge">map_regenerate</span></td>
+              <td>
+                <div class="table-title">monitor</div>
+                
+              </td>
+              <td>
+                <div class="table-title">system</div>
+                <div class="table-subtitle">—</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  <span>Смидовичский район</span>
+                  <span>ЖКХ</span>
+                  <span>В работе</span>
+                </div>
+              </td>
+              <td>
+                
+                  <pre class="audit-details">{
+  "note": "\u0422\u0435\u0441\u0442\u043e\u0432\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 map_regenerate"
+}</pre>
+                
+              </td>
+            </tr>
+          
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+    </main>
+  </body>
+</html>

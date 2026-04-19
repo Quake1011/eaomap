@@ -1,0 +1,276 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Мониторинг и аудит{% endblock %}
+
+{% block content %}
+  <section class="page-head">
+    <div>
+      <div class="eyebrow">Мониторинг и аудит</div>
+      <h1 class="page-heading">Состояние данных и журнал действий</h1>
+      <p class="page-copy">Панель показывает текущий объём объектов, активность администраторов, публичные голосования, частоту пересборок карты и историю изменений по ключевым параметрам.</p>
+    </div>
+    <div class="page-head-actions">
+      <form method="post" action="{{ url_for('admin_regenerate') }}">
+        <button class="button button-secondary" type="submit">Пересобрать карту</button>
+      </form>
+      <form method="post" action="{{ url_for('admin_reseed_demo') }}" onsubmit="return confirm('Перезаписать тестовые данные во всех таблицах?');">
+        <button class="button button-danger" type="submit">Перезалить демо-данные</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="monitoring-grid">
+    <article class="stat-card stat-card-strong">
+      <div class="stat-label">Всего объектов</div>
+      <div class="stat-value">{{ monitoring.total_objects }}</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Обновлено за 24 часа</div>
+      <div class="stat-value">{{ monitoring.updated_24h }}</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Обновлено за 7 дней</div>
+      <div class="stat-value">{{ monitoring.updated_7d }}</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Событий за 24 часа</div>
+      <div class="stat-value">{{ monitoring.audit_24h }}</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Голосов за 24 часа</div>
+      <div class="stat-value">{{ monitoring.votes_24h }}</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Лайки</div>
+      <div class="stat-value">{{ monitoring.feedback_totals.likes }}</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-label">Дизлайки</div>
+      <div class="stat-value">{{ monitoring.feedback_totals.dislikes }}</div>
+    </article>
+  </section>
+
+  <section class="monitoring-panels">
+    <article class="panel monitoring-panel">
+      <div class="section-title">Объекты по категориям</div>
+      <div class="metric-list">
+        {% for category in categories %}
+          <div class="metric-row">
+            <span>{{ category }}</span>
+            <strong>{{ monitoring.stats.by_category.get(category, 0) }}</strong>
+          </div>
+        {% endfor %}
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel">
+      <div class="section-title">Объекты по статусам</div>
+      <div class="metric-list">
+        {% for status in statuses %}
+          <div class="metric-row">
+            <span>{{ status }}</span>
+            <strong>{{ monitoring.stats.by_status.get(status, 0) }}</strong>
+          </div>
+        {% endfor %}
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel">
+      <div class="section-title">Топ районов по числу объектов</div>
+      <div class="metric-list">
+        {% for row in monitoring.top_districts %}
+          <div class="metric-row">
+            <span>{{ row.district }}</span>
+            <strong>{{ row.count }}</strong>
+          </div>
+        {% else %}
+          <div class="empty-state">Данные по районам пока отсутствуют.</div>
+        {% endfor %}
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel">
+      <div class="section-title">Активность администраторов</div>
+      <div class="metric-list">
+        {% for row in monitoring.top_admins %}
+          <div class="metric-row">
+            <span>{{ row.username }}</span>
+            <strong>{{ row.count }}</strong>
+          </div>
+        {% else %}
+          <div class="empty-state">Действия администраторов пока отсутствуют.</div>
+        {% endfor %}
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel panel-span-2">
+      <div class="section-title">Распределение событий</div>
+      <div class="metric-grid">
+        {% for row in monitoring.action_breakdown %}
+          <div class="metric-tile">
+            <span class="metric-tile-label">{{ row.action }}</span>
+            <strong class="metric-tile-value">{{ row.count }}</strong>
+          </div>
+        {% else %}
+          <div class="empty-state">События аудита пока отсутствуют.</div>
+        {% endfor %}
+      </div>
+    </article>
+
+    <article class="panel monitoring-panel panel-span-2">
+      <div class="section-title">Последние ключевые события</div>
+      <div class="activity-feed">
+        {% for row in monitoring.recent_events %}
+          <article class="activity-item">
+            <div class="activity-meta">
+              <span class="activity-badge">{{ row.action }}</span>
+              <time>{{ row.created_at }}</time>
+            </div>
+            <div class="activity-main">
+              <strong>{{ row.entity_label or row.username or row.entity_type or "Системное событие" }}</strong>
+              <span>{{ row.username or "system" }}</span>
+            </div>
+            <div class="activity-copy">
+              {% if row.district %}<span>{{ row.district }}</span>{% endif %}
+              {% if row.category %}<span>{{ row.category }}</span>{% endif %}
+              {% if row.status %}<span>{{ row.status }}</span>{% endif %}
+            </div>
+          </article>
+        {% else %}
+          <div class="empty-state">В журнале ещё нет событий.</div>
+        {% endfor %}
+      </div>
+    </article>
+  </section>
+
+  <section class="panel">
+    <div class="section-title">Фильтры журнала</div>
+    <form class="monitoring-filters" method="get" action="{{ url_for('admin_monitoring') }}">
+      <label class="field">
+        <span class="field-label">Администратор</span>
+        <select class="field-input" name="username">
+          <option value="">Все</option>
+          {% for admin in admin_accounts %}
+            <option value="{{ admin.username }}" {% if filters.username == admin.username %}selected{% endif %}>{{ admin.username }}</option>
+          {% endfor %}
+          <option value="public" {% if filters.username == "public" %}selected{% endif %}>public</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Действие</span>
+        <select class="field-input" name="action">
+          <option value="">Все</option>
+          {% for action in audit_actions %}
+            <option value="{{ action }}" {% if filters.action == action %}selected{% endif %}>{{ action }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Тип сущности</span>
+        <select class="field-input" name="entity_type">
+          <option value="">Все</option>
+          {% for entity_type in audit_entity_types %}
+            <option value="{{ entity_type }}" {% if filters.entity_type == entity_type %}selected{% endif %}>{{ entity_type }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Район</span>
+        <select class="field-input" name="district">
+          <option value="">Все</option>
+          {% for district in districts %}
+            <option value="{{ district }}" {% if filters.district == district %}selected{% endif %}>{{ district }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Категория</span>
+        <select class="field-input" name="category">
+          <option value="">Все</option>
+          {% for category in categories %}
+            <option value="{{ category }}" {% if filters.category == category %}selected{% endif %}>{{ category }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Статус</span>
+        <select class="field-input" name="status">
+          <option value="">Все</option>
+          {% for status in statuses %}
+            <option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ status }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">С</span>
+        <input class="field-input" type="datetime-local" name="since" value="{{ filters.since }}" />
+      </label>
+      <label class="field">
+        <span class="field-label">По</span>
+        <input class="field-input" type="datetime-local" name="until" value="{{ filters.until }}" />
+      </label>
+      <label class="field field-wide">
+        <span class="field-label">Поиск</span>
+        <input class="field-input" type="search" name="q" value="{{ filters.q }}" placeholder="Объект, логин, детали, текст diff" />
+      </label>
+      <div class="monitoring-filters-actions">
+        <button class="button button-primary" type="submit">Применить фильтры</button>
+        <a class="button button-secondary" href="{{ url_for('admin_monitoring') }}">Сбросить</a>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="section-title">Журнал действий</div>
+    <div class="table-shell">
+      <table class="data-table audit-table">
+        <thead>
+          <tr>
+            <th>Время</th>
+            <th>Действие</th>
+            <th>Пользователь</th>
+            <th>Сущность</th>
+            <th>Параметры</th>
+            <th>Детали</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in audit_rows %}
+            <tr>
+              <td class="audit-time">{{ row.created_at }}</td>
+              <td><span class="audit-badge">{{ row.action }}</span></td>
+              <td>
+                <div class="table-title">{{ row.username or "system" }}</div>
+                {% if row.ip_hash %}
+                  <div class="table-subtitle">{{ row.ip_hash[:14] }}…</div>
+                {% endif %}
+              </td>
+              <td>
+                <div class="table-title">{{ row.entity_type or "—" }}</div>
+                <div class="table-subtitle">{{ row.entity_label or "—" }}</div>
+              </td>
+              <td>
+                <div class="audit-meta-stack">
+                  {% if row.district %}<span>{{ row.district }}</span>{% endif %}
+                  {% if row.category %}<span>{{ row.category }}</span>{% endif %}
+                  {% if row.status %}<span>{{ row.status }}</span>{% endif %}
+                </div>
+              </td>
+              <td>
+                {% if row.details %}
+                  <pre class="audit-details">{{ row.details | tojson(indent=2) }}</pre>
+                {% else %}
+                  <span class="table-subtitle">—</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="6" class="empty-state">По выбранным фильтрам событий не найдено.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

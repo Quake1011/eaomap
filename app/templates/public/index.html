@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Карта развития ЕАО</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='site/site.css') }}" />
+  </head>
+  <body class="site-page">
+    <header class="site-header">
+      <div class="site-header-spacer" aria-hidden="true"></div>
+      <div class="site-header-copy">
+        <div class="site-eyebrow">Интерактивный сервис</div>
+        <h1 class="site-title">Карта развития ЕАО</h1>
+        <p class="site-subtitle">Объекты строительства, ремонта и народного контроля по муниципалитетам области за последние пять лет.</p>
+      </div>
+      <div class="site-header-spacer" aria-hidden="true"></div>
+    </header>
+
+    <main class="site-layout">
+      <aside class="filters-panel is-open" id="filters-panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-eyebrow">Объекты</div>
+            <h2 class="panel-title">Фильтры и список</h2>
+          </div>
+          <div class="panel-head-actions">
+            <div class="panel-chip" id="active-district-chip">Вся область</div>
+            <button class="panel-toggle-button" id="filters-toggle" type="button" aria-expanded="true" aria-controls="filters-panel" aria-label="Скрыть или показать панель фильтров">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 6h16v2H4zm3 5h10v2H7zm3 5h4v2h-4z" fill="currentColor" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-stack">
+          <label class="field">
+            <span class="field-label">Поиск</span>
+            <input class="field-input" id="search-input" type="search" placeholder="Название, район, населённый пункт" />
+          </label>
+          <div class="field-grid">
+            <label class="field">
+              <span class="field-label">Категория</span>
+              <select class="field-input" id="category-select"></select>
+            </label>
+            <label class="field">
+              <span class="field-label">Статус</span>
+              <select class="field-input" id="status-select"></select>
+            </label>
+            <label class="field">
+              <span class="field-label">Сортировка</span>
+              <select class="field-input" id="sort-select">
+                <option value="asc">А-Я</option>
+                <option value="desc">Я-А</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="panel-section-head">
+            <h3>Карточки объектов</h3>
+            <span id="objects-counter">0</span>
+          </div>
+          <div class="cards-list" id="cards-list"></div>
+        </div>
+      </aside>
+
+      <section class="map-shell">
+        <div class="map-stage-shell">
+          <div id="map-container" class="map-container" aria-label="Интерактивная карта ЕАО"></div>
+          <div class="map-state" id="map-state">Загрузка карты…</div>
+        </div>
+      </section>
+
+      <aside class="legend-panel is-open" id="legend-panel">
+        <div class="panel-head legend-head">
+          <div>
+            <div class="panel-eyebrow">Слои карты</div>
+            <h2 class="panel-title">Легенда</h2>
+          </div>
+          <button class="panel-toggle-button" id="legend-toggle" type="button" aria-expanded="true" aria-controls="legend-panel" aria-label="Скрыть или показать легенду">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 6h14v2H5zm0 5h14v2H5zm0 5h14v2H5z" fill="currentColor" />
+            </svg>
+          </button>
+        </div>
+        <div class="legend-list" id="legend-list"></div>
+        <div class="legend-key">
+          <div class="legend-key-title">Категории объектов</div>
+          <div class="legend-key-grid">
+            <span><i style="background:#2d63c8"></i>Образование</span>
+            <span><i style="background:#13937b"></i>Здравоохранение</span>
+            <span><i style="background:#d97a2b"></i>ЖКХ</span>
+            <span><i style="background:#b44f7f"></i>Культура</span>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <button class="panel-fab panel-fab-left is-hidden" id="filters-restore" type="button" aria-label="Показать панель фильтров">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 6h16v2H4zm3 5h10v2H7zm3 5h4v2h-4z" fill="currentColor" />
+      </svg>
+    </button>
+    <button class="panel-fab panel-fab-right is-hidden" id="legend-restore" type="button" aria-label="Показать легенду">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 6h14v2H5zm0 5h14v2H5zm0 5h14v2H5z" fill="currentColor" />
+      </svg>
+    </button>
+
+    <div class="object-modal is-hidden" id="object-modal" aria-hidden="true">
+      <div class="object-modal-backdrop" data-close-modal="true"></div>
+      <section class="object-modal-window" role="dialog" aria-modal="true" aria-labelledby="object-modal-title">
+        <button class="modal-close" id="modal-close" type="button" aria-label="Закрыть карточку объекта">×</button>
+        <div class="object-modal-content" id="object-modal-content"></div>
+      </section>
+    </div>
+
+    <template id="object-card-template">
+      <article class="object-card">
+        <div class="object-card-media"></div>
+        <div class="object-card-body">
+          <span class="object-type"></span>
+          <h3 class="object-card-title"></h3>
+          <p class="object-card-copy"></p>
+        </div>
+      </article>
+    </template>
+
+    <script type="module" src="{{ url_for('static', filename='site/app.js') }}"></script>
+  </body>
+</html>

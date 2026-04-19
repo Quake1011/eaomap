@@ -1,0 +1,2 @@
+"""EAO map application package."""
+
