@@ -16,7 +16,7 @@ export async function fetchMapSvg() {
 }
 
 export async function fetchObjectSummaries() {
-  const response = await fetch("/api/public/objects", { headers: JSON_HEADERS });
+  const response = await fetch("/api/public/objects", { headers: JSON_HEADERS, credentials: "same-origin" });
   const result = await readJson(response);
   if (!result.ok) {
     throw new Error(`objects_request_failed:${result.status}`);
@@ -27,8 +27,17 @@ export async function fetchObjectSummaries() {
   };
 }
 
+export async function fetchMapBundle() {
+  const response = await fetch("/api/public/map", { headers: JSON_HEADERS, credentials: "same-origin" });
+  const result = await readJson(response);
+  if (!result.ok) {
+    throw new Error(`map_bundle_failed:${result.status}`);
+  }
+  return result.payload;
+}
+
 export async function fetchObjectDetail(objectId) {
-  const response = await fetch(`/api/public/objects/${objectId}`, { headers: JSON_HEADERS });
+  const response = await fetch(`/api/public/objects/${objectId}`, { headers: JSON_HEADERS, credentials: "same-origin" });
   const result = await readJson(response);
   if (!result.ok) {
     throw new Error(`object_detail_failed:${result.status}`);
@@ -37,7 +46,7 @@ export async function fetchObjectDetail(objectId) {
 }
 
 export async function fetchObjectFeedback(objectId) {
-  const response = await fetch(`/api/objects/${objectId}/feedback`, { headers: JSON_HEADERS });
+  const response = await fetch(`/api/objects/${objectId}/feedback`, { headers: JSON_HEADERS, credentials: "same-origin" });
   const result = await readJson(response);
   if (!result.ok) {
     throw new Error(`feedback_request_failed:${result.status}`);
@@ -48,6 +57,7 @@ export async function fetchObjectFeedback(objectId) {
 export async function submitObjectFeedback(objectId, vote) {
   const response = await fetch(`/api/objects/${objectId}/feedback`, {
     method: "POST",
+    credentials: "same-origin",
     headers: {
       ...JSON_HEADERS,
       "Content-Type": "application/json",

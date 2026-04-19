@@ -2,6 +2,10 @@
 
 {% block title %}{{ page_title }}{% endblock %}
 
+{% block head_extra %}
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.6.1/ol.css" />
+{% endblock %}
+
 {% block content %}
   <section class="page-head">
     <div>
@@ -126,12 +130,12 @@
           <input class="field-input" type="text" name="tags_text" value="{{ object_data.tags_text }}" placeholder="Через запятую" />
         </label>
         <label class="field">
-          <span class="field-label">Координата X</span>
-          <input class="field-input" id="map-x-input" type="text" name="map_x" value="{{ object_data.map_x }}" />
+          <span class="field-label">Широта</span>
+          <input class="field-input" id="map-latitude-input" type="text" name="latitude" value="{{ object_data.latitude }}" />
         </label>
         <label class="field">
-          <span class="field-label">Координата Y</span>
-          <input class="field-input" id="map-y-input" type="text" name="map_y" value="{{ object_data.map_y }}" />
+          <span class="field-label">Долгота</span>
+          <input class="field-input" id="map-longitude-input" type="text" name="longitude" value="{{ object_data.longitude }}" />
         </label>
         <div class="field field-wide">
           <div class="map-picker-head">
@@ -146,11 +150,10 @@
           <div
             class="admin-map-picker"
             id="admin-map-picker"
-            data-svg-url="{{ url_for('map_snapshot') }}"
-            data-map-x="{{ object_data.map_x }}"
-            data-map-y="{{ object_data.map_y }}"
+            data-latitude="{{ object_data.latitude }}"
+            data-longitude="{{ object_data.longitude }}"
           ></div>
-          <span class="field-hint">Колесо мыши приближает карту, зажатие перемещает её, клик ставит метку. Координаты можно скорректировать и вручную.</span>
+          <span class="field-hint">Колесо мыши приближает карту, зажатие перемещает её, клик ставит метку. Вид ограничен территорией ЕАО.</span>
         </div>
       </div>
     </section>
@@ -195,7 +198,15 @@
   <section class="editor-actions">
     <button class="button button-primary" type="submit" form="object-editor-form">{{ submit_label }}</button>
     {% if not is_new and object_data.db_id %}
-      <form method="post" action="{{ url_for('admin_object_delete', object_id=object_data.db_id) }}" onsubmit="return confirm('Удалить объект?');">
+      <form
+        method="post"
+        action="{{ url_for('admin_object_delete', object_id=object_data.db_id) }}"
+        data-delete-confirm="object"
+        data-entity-label="объект"
+        data-entity-name="{{ object_data.name }}"
+        data-confirm-word="{{ delete_confirm_word }}"
+      >
+        <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
         <button class="button button-danger" type="submit">Удалить объект</button>
       </form>
     {% endif %}
@@ -203,5 +214,5 @@
 {% endblock %}
 
 {% block scripts %}
-  <script type="module" src="{{ url_for('static', filename='admin/object-form.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='admin/object-form-osm.js') }}"></script>
 {% endblock %}

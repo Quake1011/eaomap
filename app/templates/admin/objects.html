@@ -7,13 +7,11 @@
     <div>
       <div class="eyebrow">Объекты и данные</div>
       <h1 class="page-heading">Реестр объектов</h1>
-      <p class="page-copy">Здесь можно искать, фильтровать, редактировать и добавлять объекты, а также расширять список категорий.</p>
+      <p class="page-copy">Здесь можно искать, фильтровать, редактировать, массово импортировать и выгружать объекты, а также расширять список категорий.</p>
     </div>
     <div class="page-head-actions">
+      <a class="button button-secondary" href="{{ csv_export_url }}">Экспорт CSV</a>
       <a class="button button-primary" href="{{ url_for('admin_object_create') }}">Добавить объект</a>
-      <form method="post" action="{{ url_for('admin_regenerate') }}">
-        <button class="button button-secondary" type="submit">Пересобрать карту</button>
-      </form>
     </div>
   </section>
 
@@ -67,6 +65,74 @@
       </form>
     </div>
 
+    <section class="category-manager" aria-label="Управление категориями">
+      <div class="category-manager-head">
+        <div>
+          <div class="section-title">Управление категориями</div>
+          <p class="category-manager-copy">Переименование обновляет всё сразу. Удаление доступно только для пустой категории.</p>
+        </div>
+        <div class="category-manager-count">{{ category_rows | length }} категорий</div>
+      </div>
+      <div class="category-manager-list">
+        {% for category_row in category_rows %}
+          <article class="category-manager-item">
+            <form class="category-manager-edit" method="post" action="{{ url_for('admin_category_rename') }}">
+              <input type="hidden" name="current_name" value="{{ category_row.name }}" />
+              <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
+              <input
+                class="field-input category-manager-input"
+                type="text"
+                name="name"
+                value="{{ category_row.name }}"
+                aria-label="Название категории"
+                required
+              />
+              <div class="category-manager-meta">
+                <strong>{{ category_row.object_count }}</strong>
+                <span>объектов</span>
+              </div>
+              <button class="button button-inline" type="submit">Переименовать</button>
+            </form>
+            <form
+              class="category-manager-delete"
+              method="post"
+              action="{{ url_for('admin_category_delete') }}"
+              data-delete-confirm="category"
+              data-entity-label="категорию"
+              data-entity-name="{{ category_row.name }}"
+              data-confirm-word="{{ delete_confirm_word }}"
+            >
+              <input type="hidden" name="name" value="{{ category_row.name }}" />
+              <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
+              <button
+                class="button button-inline-danger"
+                type="submit"
+                {% if category_row.object_count %}disabled title="Сначала перенесите или переименуйте объекты этой категории"{% endif %}
+              >
+                Удалить
+              </button>
+            </form>
+          </article>
+        {% else %}
+          <div class="empty-state">Категории пока не добавлены.</div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <div class="bulk-tools">
+      <form class="csv-import-form" method="post" action="{{ url_for('admin_objects_import') }}" enctype="multipart/form-data">
+        <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
+        <label class="field csv-file-field">
+          <span class="field-label">Импорт CSV</span>
+          <input class="field-input" type="file" name="file" accept=".csv,text/csv" required />
+        </label>
+        <button class="button button-primary" type="submit">Загрузить CSV</button>
+      </form>
+      <div class="bulk-tools-copy">
+        <strong>Как это работает:</strong> экспорт выгружает текущую выборку объектов в CSV. При импорте строки с <code>db_id</code> обновляют существующие объекты, строки без <code>db_id</code> создают новые.
+      </div>
+    </div>
+
     <div class="panel-toolbar-copy">
       Статусы:
       {% for status in statuses %}
@@ -102,7 +168,15 @@
               <td>{{ object.updated_at or "—" }}</td>
               <td class="table-actions">
                 <a class="button button-inline" href="{{ url_for('admin_object_edit', object_id=object.db_id) }}">Редактировать</a>
-                <form method="post" action="{{ url_for('admin_object_delete', object_id=object.db_id) }}" onsubmit="return confirm('Удалить объект?');">
+                <form
+                  method="post"
+                  action="{{ url_for('admin_object_delete', object_id=object.db_id) }}"
+                  data-delete-confirm="object"
+                  data-entity-label="объект"
+                  data-entity-name="{{ object.name }}"
+                  data-confirm-word="{{ delete_confirm_word }}"
+                >
+                  <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
                   <button class="button button-inline-danger" type="submit">Удалить</button>
                 </form>
               </td>

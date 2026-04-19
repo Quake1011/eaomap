@@ -6,6 +6,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.6.1/ol.css" />
     <link rel="stylesheet" href="{{ url_for('static', filename='site/site.css') }}" />
   </head>
   <body class="site-page">
@@ -125,6 +126,6 @@
     <script>
       window.EAO_SITE_CONFIG = {{ {"categories": categories}|tojson }};
     </script>
-    <script type="module" src="{{ url_for('static', filename='site/app.js') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='site/openlayers-app.js') }}"></script>
   </body>
 </html>

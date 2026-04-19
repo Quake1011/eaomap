@@ -20,6 +20,10 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 DATABASE_PATH = ROOT_DIR / "data" / "eao_map.db"
 CURRENT_DEMO_SEED_VERSION = "2026-04-18-v2"
 DEMO_OBJECT_TARGET = 540
+FEEDBACK_BURST_WINDOW_MINUTES = 15
+FEEDBACK_BURST_LIMIT = 8
+FEEDBACK_DAILY_WINDOW_HOURS = 24
+FEEDBACK_DAILY_LIMIT = 30
 
 CATEGORIES = ["Образование", "Здравоохранение", "ЖКХ", "Культура"]
 STATUSES = ["В работе", "План", "Завершен", "Пауза"]
@@ -222,6 +226,8 @@ def initialize_database() -> None:
                 dislikes INTEGER NOT NULL DEFAULT 0,
                 map_x REAL,
                 map_y REAL,
+                latitude REAL,
+                longitude REAL,
                 modified_at TEXT NOT NULL
             );
 
@@ -236,6 +242,8 @@ def initialize_database() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 object_id INTEGER NOT NULL,
                 ip_hash TEXT NOT NULL,
+                client_token_hash TEXT NOT NULL DEFAULT '',
+                user_agent_hash TEXT NOT NULL DEFAULT '',
                 vote TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (object_id) REFERENCES objects(id) ON DELETE CASCADE,
@@ -275,9 +283,45 @@ def initialize_database() -> None:
                 ON admin_audit_log(district);
             """
         )
+        _ensure_objects_geolocation_columns(connection)
+        _ensure_feedback_vote_columns(connection)
         _seed_categories(connection)
         _seed_admin_accounts(connection)
         _bootstrap_demo_dataset(connection)
+
+
+def _ensure_objects_geolocation_columns(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(objects)").fetchall()
+    }
+    if "latitude" not in columns:
+        connection.execute("ALTER TABLE objects ADD COLUMN latitude REAL")
+    if "longitude" not in columns:
+        connection.execute("ALTER TABLE objects ADD COLUMN longitude REAL")
+
+
+def _ensure_feedback_vote_columns(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(object_feedback_votes)").fetchall()
+    }
+    if "client_token_hash" not in columns:
+        connection.execute("ALTER TABLE object_feedback_votes ADD COLUMN client_token_hash TEXT NOT NULL DEFAULT ''")
+    if "user_agent_hash" not in columns:
+        connection.execute("ALTER TABLE object_feedback_votes ADD COLUMN user_agent_hash TEXT NOT NULL DEFAULT ''")
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_object_feedback_votes_client_token_hash
+            ON object_feedback_votes(client_token_hash)
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_object_feedback_votes_user_agent_hash
+            ON object_feedback_votes(user_agent_hash)
+        """
+    )
 
 
 def _seed_categories(connection: sqlite3.Connection) -> None:
@@ -372,12 +416,12 @@ def _seed_demo_dataset(connection: sqlite3.Connection) -> None:
         INSERT INTO objects (
             name, category, district, locality, status, year, stage, description,
             responsible, customer, supervisor, contractor, progress, start_date,
-            deadline, updated_at, budget, risk, tags_json, photos_json, likes, dislikes, map_x, map_y, modified_at
+            deadline, updated_at, budget, risk, tags_json, photos_json, likes, dislikes, map_x, map_y, latitude, longitude, modified_at
         )
         VALUES (
             :name, :category, :district, :locality, :status, :year, :stage, :description,
             :responsible, :customer, :supervisor, :contractor, :progress, :start_date,
-            :deadline, :updated_at, :budget, :risk, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :modified_at
+            :deadline, :updated_at, :budget, :risk, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :latitude, :longitude, :modified_at
         )
         """,
         rows,
@@ -567,6 +611,8 @@ def _object_payload_from_dict(data: dict[str, object], modified_at: str | None =
         "dislikes": max(0, int(data.get("dislikes", 0) or 0)),
         "map_x": data.get("map_x"),
         "map_y": data.get("map_y"),
+        "latitude": data.get("latitude"),
+        "longitude": data.get("longitude"),
         "modified_at": modified_at or utc_now_iso(),
     }
 
@@ -598,6 +644,8 @@ def _row_to_object(row: sqlite3.Row, with_frontend_id: bool = False) -> dict[str
         "dislikes": int(row["dislikes"] or 0),
         "map_x": row["map_x"],
         "map_y": row["map_y"],
+        "latitude": row["latitude"],
+        "longitude": row["longitude"],
         "modified_at": row["modified_at"],
     }
     if with_frontend_id:
@@ -629,6 +677,8 @@ def _summary_from_object(item: dict[str, object]) -> dict[str, object]:
         "dislikes": item.get("dislikes", 0),
         "map_x": item.get("map_x"),
         "map_y": item.get("map_y"),
+        "latitude": item.get("latitude"),
+        "longitude": item.get("longitude"),
         "cover_photo": cover_photo,
         "photos_count": len(photos),
     }
@@ -636,6 +686,16 @@ def _summary_from_object(item: dict[str, object]) -> dict[str, object]:
 
 def hash_feedback_ip(ip_address: str | None) -> str:
     normalized = str(ip_address or "").split(",")[0].strip()
+    return sha256(normalized.encode("utf-8")).hexdigest() if normalized else ""
+
+
+def hash_feedback_client_token(client_token: str | None) -> str:
+    normalized = str(client_token or "").strip()
+    return sha256(normalized.encode("utf-8")).hexdigest() if normalized else ""
+
+
+def hash_feedback_user_agent(user_agent: str | None) -> str:
+    normalized = " ".join(str(user_agent or "").strip().lower().split())
     return sha256(normalized.encode("utf-8")).hexdigest() if normalized else ""
 
 
@@ -770,12 +830,12 @@ def create_object(data: dict[str, object]) -> int:
             INSERT INTO objects (
                 name, category, district, locality, status, year, stage, description,
                 responsible, customer, supervisor, contractor, progress, start_date,
-                deadline, updated_at, budget, risk, tags_json, photos_json, likes, dislikes, map_x, map_y, modified_at
+                deadline, updated_at, budget, risk, tags_json, photos_json, likes, dislikes, map_x, map_y, latitude, longitude, modified_at
             )
             VALUES (
                 :name, :category, :district, :locality, :status, :year, :stage, :description,
                 :responsible, :customer, :supervisor, :contractor, :progress, :start_date,
-                :deadline, :updated_at, :budget, :risk, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :modified_at
+                :deadline, :updated_at, :budget, :risk, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :latitude, :longitude, :modified_at
             )
             """,
             payload,
@@ -816,6 +876,8 @@ def update_object(object_id: int, data: dict[str, object]) -> None:
                 dislikes = :dislikes,
                 map_x = :map_x,
                 map_y = :map_y,
+                latitude = :latitude,
+                longitude = :longitude,
                 modified_at = :modified_at
             WHERE id = :id
             """,
@@ -877,6 +939,132 @@ def create_category(name: str) -> str:
         raise ValueError("Название категории обязательно.")
     with db_cursor(commit=True) as connection:
         return _ensure_category(connection, normalized)
+
+
+def list_categories_with_usage() -> list[dict[str, object]]:
+    with db_cursor() as connection:
+        rows = connection.execute(
+            """
+            SELECT c.name, COUNT(o.id) AS object_count
+            FROM categories c
+            LEFT JOIN objects o ON lower(o.category) = lower(c.name)
+            GROUP BY c.id, c.name
+            ORDER BY c.name COLLATE NOCASE ASC
+            """
+        ).fetchall()
+    categories: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for row in rows:
+        normalized = normalize_category_name(row["name"])
+        if not normalized:
+            continue
+        key = normalized.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        categories.append({
+            "name": normalized,
+            "object_count": int(row["object_count"] or 0),
+        })
+    return categories
+
+
+def rename_category(current_name: str, new_name: str) -> dict[str, object]:
+    normalized_current = normalize_category_name(current_name)
+    normalized_new = normalize_category_name(new_name)
+    if not normalized_current:
+        raise ValueError("Не указана категория для переименования.")
+    if not normalized_new:
+        raise ValueError("Новое название категории обязательно.")
+    with db_cursor(commit=True) as connection:
+        current_row = connection.execute(
+            "SELECT id, name FROM categories WHERE lower(name) = lower(?) LIMIT 1",
+            (normalized_current,),
+        ).fetchone()
+        if not current_row:
+            raise ValueError("Категория не найдена.")
+        current_resolved = normalize_category_name(current_row["name"])
+        if not current_resolved:
+            raise ValueError("Категория не найдена.")
+
+        target_row = connection.execute(
+            "SELECT id, name FROM categories WHERE lower(name) = lower(?) LIMIT 1",
+            (normalized_new,),
+        ).fetchone()
+        target_resolved = normalize_category_name(target_row["name"]) if target_row else normalized_new
+
+        if current_resolved == target_resolved:
+            raise ValueError("Название категории не изменилось.")
+
+        affected_objects = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM objects WHERE lower(category) = lower(?)",
+                (current_resolved,),
+            ).fetchone()[0]
+        )
+        affected_audit_rows = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM admin_audit_log WHERE lower(category) = lower(?)",
+                (current_resolved,),
+            ).fetchone()[0]
+        )
+
+        now = utc_now_iso()
+        connection.execute(
+            "UPDATE objects SET category = ?, modified_at = ? WHERE lower(category) = lower(?)",
+            (target_resolved, now, current_resolved),
+        )
+        connection.execute(
+            "UPDATE admin_audit_log SET category = ? WHERE lower(category) = lower(?)",
+            (target_resolved, current_resolved),
+        )
+
+        merged = False
+        if target_row and int(target_row["id"]) != int(current_row["id"]):
+            connection.execute("DELETE FROM categories WHERE id = ?", (int(current_row["id"]),))
+            merged = True
+        else:
+            connection.execute(
+                "UPDATE categories SET name = ? WHERE id = ?",
+                (target_resolved, int(current_row["id"])),
+            )
+
+        return {
+            "old_name": current_resolved,
+            "new_name": target_resolved,
+            "affected_objects": affected_objects,
+            "affected_audit_rows": affected_audit_rows,
+            "merged": merged,
+        }
+
+
+def delete_category(name: str) -> dict[str, object]:
+    normalized = normalize_category_name(name)
+    if not normalized:
+        raise ValueError("Не указана категория для удаления.")
+    with db_cursor(commit=True) as connection:
+        category_row = connection.execute(
+            "SELECT id, name FROM categories WHERE lower(name) = lower(?) LIMIT 1",
+            (normalized,),
+        ).fetchone()
+        if not category_row:
+            raise ValueError("Категория уже удалена.")
+        resolved = normalize_category_name(category_row["name"])
+        attached_objects = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM objects WHERE lower(category) = lower(?)",
+                (resolved,),
+            ).fetchone()[0]
+        )
+        if attached_objects:
+            raise ValueError(
+                f"Категорию «{resolved}» нельзя удалить: к ней привязано объектов: {attached_objects}."
+            )
+        connection.execute("DELETE FROM categories WHERE id = ?", (int(category_row["id"]),))
+        return {
+            "name": resolved,
+            "affected_objects": attached_objects,
+        }
 
 
 def list_admins() -> list[dict[str, object]]:
@@ -1179,8 +1367,118 @@ def get_monitoring_snapshot(filters: dict[str, object] | None = None) -> dict[st
     }
 
 
-def get_public_object_feedback(object_id: int, ip_address: str | None = None) -> dict[str, object] | None:
+def _find_existing_feedback_vote(
+    connection: sqlite3.Connection,
+    object_id: int,
+    ip_hash: str,
+    client_token_hash: str,
+) -> sqlite3.Row | None:
+    conditions: list[str] = []
+    params: list[object] = [object_id]
+    if ip_hash:
+        conditions.append("ip_hash = ?")
+        params.append(ip_hash)
+    if client_token_hash:
+        conditions.append("client_token_hash = ?")
+        params.append(client_token_hash)
+    if not conditions:
+        return None
+    where_clause = " OR ".join(conditions)
+    return connection.execute(
+        f"""
+        SELECT vote
+        FROM object_feedback_votes
+        WHERE object_id = ? AND ({where_clause})
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        params,
+    ).fetchone()
+
+
+def _count_feedback_votes(
+    connection: sqlite3.Connection,
+    *,
+    since: str,
+    client_token_hash: str = "",
+    ip_hash: str = "",
+    user_agent_hash: str = "",
+) -> int:
+    if client_token_hash:
+        row = connection.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM object_feedback_votes
+            WHERE client_token_hash = ? AND created_at >= ?
+            """,
+            (client_token_hash, since),
+        ).fetchone()
+        return int(row["total"] or 0)
+    if ip_hash and user_agent_hash:
+        row = connection.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM object_feedback_votes
+            WHERE ip_hash = ? AND user_agent_hash = ? AND created_at >= ?
+            """,
+            (ip_hash, user_agent_hash, since),
+        ).fetchone()
+        return int(row["total"] or 0)
+    if ip_hash:
+        row = connection.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM object_feedback_votes
+            WHERE ip_hash = ? AND created_at >= ?
+            """,
+            (ip_hash, since),
+        ).fetchone()
+        return int(row["total"] or 0)
+    return 0
+
+
+def _feedback_is_rate_limited(
+    connection: sqlite3.Connection,
+    *,
+    ip_hash: str,
+    client_token_hash: str,
+    user_agent_hash: str,
+) -> bool:
+    now = datetime.now(UTC).replace(microsecond=0)
+    burst_since = (now - timedelta(minutes=FEEDBACK_BURST_WINDOW_MINUTES)).isoformat()
+    daily_since = (now - timedelta(hours=FEEDBACK_DAILY_WINDOW_HOURS)).isoformat()
+
+    if client_token_hash:
+        if _count_feedback_votes(connection, since=burst_since, client_token_hash=client_token_hash) >= FEEDBACK_BURST_LIMIT:
+            return True
+        if _count_feedback_votes(connection, since=daily_since, client_token_hash=client_token_hash) >= FEEDBACK_DAILY_LIMIT:
+            return True
+
+    if ip_hash:
+        if _count_feedback_votes(
+            connection,
+            since=burst_since,
+            ip_hash=ip_hash,
+            user_agent_hash=user_agent_hash,
+        ) >= FEEDBACK_BURST_LIMIT:
+            return True
+        if _count_feedback_votes(
+            connection,
+            since=daily_since,
+            ip_hash=ip_hash,
+            user_agent_hash=user_agent_hash,
+        ) >= FEEDBACK_DAILY_LIMIT:
+            return True
+    return False
+
+
+def get_public_object_feedback(
+    object_id: int,
+    ip_address: str | None = None,
+    client_token: str | None = None,
+) -> dict[str, object] | None:
     ip_hash = hash_feedback_ip(ip_address)
+    client_token_hash = hash_feedback_client_token(client_token)
     with db_cursor() as connection:
         row = connection.execute(
             "SELECT likes, dislikes FROM objects WHERE id = ?",
@@ -1188,13 +1486,8 @@ def get_public_object_feedback(object_id: int, ip_address: str | None = None) ->
         ).fetchone()
         if not row:
             return None
-        existing_vote = None
-        if ip_hash:
-            existing_row = connection.execute(
-                "SELECT vote FROM object_feedback_votes WHERE object_id = ? AND ip_hash = ?",
-                (object_id, ip_hash),
-            ).fetchone()
-            existing_vote = str(existing_row["vote"]) if existing_row else None
+        existing_row = _find_existing_feedback_vote(connection, object_id, ip_hash, client_token_hash)
+        existing_vote = str(existing_row["vote"]) if existing_row else None
     return {
         "likes": int(row["likes"] or 0),
         "dislikes": int(row["dislikes"] or 0),
@@ -1203,12 +1496,22 @@ def get_public_object_feedback(object_id: int, ip_address: str | None = None) ->
     }
 
 
-def add_object_feedback(object_id: int, vote: str, ip_address: str | None) -> tuple[str, dict[str, object]] | None:
+def add_object_feedback(
+    object_id: int,
+    vote: str,
+    ip_address: str | None,
+    *,
+    client_token: str | None = None,
+    user_agent: str | None = None,
+) -> tuple[str, dict[str, object]] | None:
     if vote not in {"like", "dislike"}:
         raise ValueError("vote must be 'like' or 'dislike'")
     ip_hash = hash_feedback_ip(ip_address)
-    if not ip_hash:
-        raise ValueError("ip_address is required for feedback")
+    client_token_hash = hash_feedback_client_token(client_token)
+    user_agent_hash = hash_feedback_user_agent(user_agent)
+    if not ip_hash and not client_token_hash:
+        raise ValueError("feedback source is required")
+    stored_ip_hash = ip_hash or f"token:{client_token_hash}"
 
     with db_cursor(commit=True) as connection:
         object_row = connection.execute(
@@ -1217,10 +1520,7 @@ def add_object_feedback(object_id: int, vote: str, ip_address: str | None) -> tu
         ).fetchone()
         if not object_row:
             return None
-        existing_vote = connection.execute(
-            "SELECT vote FROM object_feedback_votes WHERE object_id = ? AND ip_hash = ?",
-            (object_id, ip_hash),
-        ).fetchone()
+        existing_vote = _find_existing_feedback_vote(connection, object_id, ip_hash, client_token_hash)
         if existing_vote:
             return (
                 "already_voted",
@@ -1229,14 +1529,31 @@ def add_object_feedback(object_id: int, vote: str, ip_address: str | None) -> tu
                     "dislikes": int(object_row["dislikes"] or 0),
                     "can_vote": False,
                     "user_vote": str(existing_vote["vote"]),
+                    "note": "Ваш голос уже учтен.",
+                },
+            )
+        if _feedback_is_rate_limited(
+            connection,
+            ip_hash=ip_hash,
+            client_token_hash=client_token_hash,
+            user_agent_hash=user_agent_hash,
+        ):
+            return (
+                "rate_limited",
+                {
+                    "likes": int(object_row["likes"] or 0),
+                    "dislikes": int(object_row["dislikes"] or 0),
+                    "can_vote": False,
+                    "user_vote": None,
+                    "note": "Слишком много голосов с вашего устройства. Попробуйте позже.",
                 },
             )
         connection.execute(
             """
-            INSERT INTO object_feedback_votes (object_id, ip_hash, vote, created_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO object_feedback_votes (object_id, ip_hash, client_token_hash, user_agent_hash, vote, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (object_id, ip_hash, vote, utc_now_iso()),
+            (object_id, stored_ip_hash, client_token_hash, user_agent_hash, vote, utc_now_iso()),
         )
         column = "likes" if vote == "like" else "dislikes"
         connection.execute(
@@ -1259,6 +1576,7 @@ def add_object_feedback(object_id: int, vote: str, ip_address: str | None) -> tu
             "dislikes": int(refreshed["dislikes"] or 0),
             "can_vote": False,
             "user_vote": vote,
+            "note": "Ваш голос учтен.",
         },
     )
 
@@ -1307,6 +1625,8 @@ def diff_object_payload(before: dict[str, object], after: dict[str, object]) -> 
         "photos",
         "map_x",
         "map_y",
+        "latitude",
+        "longitude",
     ]
     changes: list[dict[str, object]] = []
     for field in tracked_fields:

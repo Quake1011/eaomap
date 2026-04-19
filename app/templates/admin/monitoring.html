@@ -9,11 +9,6 @@
       <h1 class="page-heading">Состояние данных и журнал действий</h1>
       <p class="page-copy">Здесь собраны показатели по объектам, активность администраторов, публичные голоса и история изменений с фильтрацией по ключевым параметрам.</p>
     </div>
-    <div class="page-head-actions">
-      <form method="post" action="{{ url_for('admin_regenerate') }}">
-        <button class="button button-secondary" type="submit">Пересобрать карту</button>
-      </form>
-    </div>
   </section>
 
   <section class="monitoring-grid">
@@ -257,7 +252,7 @@
               </td>
               <td>
                 {% if row.details %}
-                  <pre class="audit-details">{{ translate_audit_details(row.details) | tojson(indent=2) }}</pre>
+                  <pre class="audit-details">{{ format_audit_details(row.details) }}</pre>
                 {% else %}
                   <span class="table-subtitle">—</span>
                 {% endif %}

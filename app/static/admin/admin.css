@@ -202,6 +202,11 @@ select {
   font-size: 13px;
 }
 
+.button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
 .panel {
   padding: 20px;
   border: 1px solid var(--border);
@@ -420,6 +425,150 @@ select {
 .category-form {
   display: grid;
   gap: 10px;
+}
+
+.category-manager {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.category-manager-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.category-manager-copy {
+  margin: 4px 0 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.category-manager-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.category-manager-list {
+  display: grid;
+  gap: 8px;
+  max-height: clamp(200px, 30vh, 320px);
+  overflow: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(23, 58, 86, 0.22) transparent;
+}
+
+.category-manager-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.category-manager-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.category-manager-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(23, 58, 86, 0.22);
+}
+
+.category-manager-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid rgba(23, 58, 86, 0.12);
+  background: var(--surface);
+}
+
+.category-manager-edit {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.category-manager-field {
+  min-width: 0;
+}
+
+.category-manager-input {
+  min-height: 36px;
+  padding: 8px 12px;
+}
+
+.category-manager-meta {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-width: 84px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  text-align: center;
+}
+
+.category-manager-meta strong {
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.category-manager-meta span {
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.category-manager-delete {
+  display: flex;
+  align-items: center;
+}
+
+.bulk-tools {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px dashed rgba(23, 58, 86, 0.16);
+  background: var(--surface-muted);
+}
+
+.csv-import-form {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.csv-file-field {
+  min-width: min(420px, 100%);
+  flex: 1 1 320px;
+}
+
+.bulk-tools-copy {
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.bulk-tools-copy code {
+  padding: 2px 6px;
+  background: rgba(23, 58, 86, 0.08);
 }
 
 .inline-field {
@@ -646,6 +795,12 @@ select {
   user-select: none;
 }
 
+.admin-map-picker .ol-viewport,
+.admin-map-picker .ol-map {
+  width: 100%;
+  height: 100%;
+}
+
 .admin-map-picker svg {
   display: block;
   width: 100%;
@@ -669,6 +824,21 @@ select {
 
 .admin-map-picker.is-panning {
   cursor: grabbing;
+}
+
+.admin-map-picker .ol-attribution {
+  right: 10px;
+  bottom: 10px;
+  font-size: 11px;
+}
+
+.admin-map-picker .ol-attribution ul {
+  margin: 0;
+  padding: 0 8px;
+}
+
+.admin-map-picker .ol-attribution button {
+  display: none;
 }
 
 .admin-map-picker .map-picker-marker-hit {
@@ -742,7 +912,8 @@ select {
   .metric-grid,
   .monitoring-filters,
   .panel-toolbar-split,
-  .searchbar-wide {
+  .searchbar-wide,
+  .category-manager-edit {
     grid-template-columns: 1fr 1fr;
   }
 
@@ -756,7 +927,8 @@ select {
   .admin-topbar,
   .page-head,
   .searchbar,
-  .editor-actions {
+  .editor-actions,
+  .csv-import-form {
     flex-direction: column;
     align-items: stretch;
   }
@@ -781,7 +953,8 @@ select {
   .monitoring-filters-actions,
   .activity-main,
   .inline-field,
-  .category-quick-create {
+  .category-quick-create,
+  .category-manager-delete {
     flex-direction: column;
     align-items: stretch;
   }
@@ -791,7 +964,9 @@ select {
   }
 
   .searchbar-wide,
-  .panel-toolbar-split {
+  .panel-toolbar-split,
+  .category-manager-edit,
+  .category-manager-item {
     grid-template-columns: 1fr;
   }
 
