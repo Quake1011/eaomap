@@ -21,7 +21,10 @@ export async function fetchObjectSummaries() {
   if (!result.ok) {
     throw new Error(`objects_request_failed:${result.status}`);
   }
-  return Array.isArray(result.payload.objects) ? result.payload.objects : [];
+  return {
+    objects: Array.isArray(result.payload.objects) ? result.payload.objects : [],
+    categories: Array.isArray(result.payload.categories) ? result.payload.categories : [],
+  };
 }
 
 export async function fetchObjectDetail(objectId) {

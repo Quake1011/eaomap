@@ -53,36 +53,6 @@ select {
   backdrop-filter: blur(10px);
 }
 
-.admin-brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.admin-brand-shell {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-}
-
-.admin-brand-mark {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  background: linear-gradient(135deg, var(--accent) 0%, #2a5678 100%);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-}
-
-.admin-brand-title {
-  font-size: 18px;
-  font-weight: 800;
-}
-
-.admin-brand-subtitle,
 .admin-user,
 .page-copy,
 .table-subtitle,
@@ -103,7 +73,6 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-left: 8px;
 }
 
 .admin-nav-link {
@@ -240,6 +209,11 @@ select {
   box-shadow: var(--shadow);
 }
 
+.panel-stack {
+  display: grid;
+  gap: 18px;
+}
+
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -280,6 +254,11 @@ select {
   display: grid;
   gap: 14px;
   margin-bottom: 18px;
+}
+
+.panel-toolbar-split {
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 0.8fr);
+  align-items: start;
 }
 
 .monitoring-panels {
@@ -432,6 +411,32 @@ select {
   gap: 10px;
 }
 
+.searchbar-wide {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) repeat(3, minmax(160px, 1fr)) auto auto;
+  align-items: end;
+}
+
+.category-form {
+  display: grid;
+  gap: 10px;
+}
+
+.inline-field {
+  display: flex;
+  gap: 10px;
+}
+
+.category-quick-create {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.field-input-compact {
+  min-width: 0;
+}
+
 .searchbar-input,
 .field-input,
 .field-textarea {
@@ -462,6 +467,52 @@ select {
 
 .table-shell {
   overflow: auto;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 520px;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.pagination-summary {
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+.pagination-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pagination-link,
+.pagination-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pagination-link.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.pagination-ellipsis {
+  color: var(--text-soft);
 }
 
 .data-table {
@@ -545,6 +596,10 @@ select {
   color: var(--text-soft);
 }
 
+.field-hint {
+  font-size: 12px;
+}
+
 .field-textarea {
   min-height: 120px;
   resize: vertical;
@@ -566,6 +621,77 @@ select {
   margin-bottom: 12px;
   font-size: 14px;
   font-weight: 800;
+}
+
+.map-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.map-picker-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-map-picker {
+  position: relative;
+  min-height: 520px;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, #eef5fb 0%, #f8fbfd 100%);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.admin-map-picker svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+}
+
+.admin-map-picker.is-loading::before {
+  content: "Загрузка карты…";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-soft);
+  font-weight: 700;
+}
+
+.admin-map-picker.is-ready {
+  cursor: crosshair;
+}
+
+.admin-map-picker.is-panning {
+  cursor: grabbing;
+}
+
+.admin-map-picker .map-picker-marker-hit {
+  fill: rgba(255, 255, 255, 0.001);
+  stroke: none;
+}
+
+.admin-map-picker .map-picker-marker-pin {
+  fill: rgba(255, 255, 255, 0.98);
+  stroke: rgba(23, 58, 86, 0.32);
+  stroke-width: 1.4;
+}
+
+.admin-map-picker .map-picker-marker-core {
+  fill: #d4552d;
+  stroke: rgba(255, 255, 255, 0.96);
+  stroke-width: 2.4;
+}
+
+.admin-map-picker .map-picker-marker-label {
+  fill: #173a56;
+  font: 800 11px/1 "Onest", "Segoe UI", Arial, sans-serif;
+  text-anchor: middle;
 }
 
 .editor-actions {
@@ -614,7 +740,9 @@ select {
 
   .monitoring-panels,
   .metric-grid,
-  .monitoring-filters {
+  .monitoring-filters,
+  .panel-toolbar-split,
+  .searchbar-wide {
     grid-template-columns: 1fr 1fr;
   }
 
@@ -626,7 +754,6 @@ select {
 
 @media (max-width: 860px) {
   .admin-topbar,
-  .admin-brand-shell,
   .page-head,
   .searchbar,
   .editor-actions {
@@ -652,12 +779,23 @@ select {
 
   .admin-nav,
   .monitoring-filters-actions,
-  .activity-main {
+  .activity-main,
+  .inline-field,
+  .category-quick-create {
     flex-direction: column;
     align-items: stretch;
   }
 
   .table-actions {
     justify-content: start;
+  }
+
+  .searchbar-wide,
+  .panel-toolbar-split {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-map-picker {
+    min-height: 380px;
   }
 }

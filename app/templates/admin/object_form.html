@@ -7,7 +7,7 @@
     <div>
       <div class="eyebrow">Редактор объекта</div>
       <h1 class="page-heading">{{ page_title }}</h1>
-      <p class="page-copy">Изменения сохраняются в SQLite, после чего карта автоматически пересобирается из базы и получает обновлённые позиции, карточки и голосование.</p>
+      <p class="page-copy">Изменения сохраняются в базе данных, а координаты объекта можно выставить вручную прямо по карте ниже.</p>
     </div>
     <div class="page-head-actions">
       <a class="button button-secondary" href="{{ url_for('admin_objects') }}">К списку</a>
@@ -25,11 +25,17 @@
         </label>
         <label class="field">
           <span class="field-label">Категория</span>
-          <select class="field-input" name="category" required>
+          <input class="field-input" type="text" name="category" value="{{ object_data.category }}" list="category-options" required />
+          <datalist id="category-options">
             {% for category in categories %}
-              <option value="{{ category }}" {% if object_data.category == category %}selected{% endif %}>{{ category }}</option>
+              <option value="{{ category }}"></option>
             {% endfor %}
-          </select>
+          </datalist>
+          <div class="category-quick-create">
+            <input class="field-input field-input-compact" type="text" name="name" form="category-create-form" placeholder="Новая категория" />
+            <button class="button button-inline" type="submit" form="category-create-form">Добавить категорию</button>
+          </div>
+          <span class="field-hint">Можно выбрать существующую категорию или ввести новую.</span>
         </label>
         <label class="field">
           <span class="field-label">Муниципалитет</span>
@@ -112,7 +118,7 @@
       </div>
     </section>
 
-    <section class="panel form-section">
+    <section class="panel form-section panel-full">
       <h2 class="section-title">Метки и позиция на карте</h2>
       <div class="field-grid two-columns">
         <label class="field field-wide">
@@ -120,13 +126,32 @@
           <input class="field-input" type="text" name="tags_text" value="{{ object_data.tags_text }}" placeholder="Через запятую" />
         </label>
         <label class="field">
-          <span class="field-label">map_x</span>
-          <input class="field-input" type="text" name="map_x" value="{{ object_data.map_x }}" />
+          <span class="field-label">Координата X</span>
+          <input class="field-input" id="map-x-input" type="text" name="map_x" value="{{ object_data.map_x }}" />
         </label>
         <label class="field">
-          <span class="field-label">map_y</span>
-          <input class="field-input" type="text" name="map_y" value="{{ object_data.map_y }}" />
+          <span class="field-label">Координата Y</span>
+          <input class="field-input" id="map-y-input" type="text" name="map_y" value="{{ object_data.map_y }}" />
         </label>
+        <div class="field field-wide">
+          <div class="map-picker-head">
+            <span class="field-label">Карта для установки точки</span>
+            <div class="map-picker-actions">
+              <button class="button button-inline" id="map-picker-zoom-in" type="button">Приблизить</button>
+              <button class="button button-inline" id="map-picker-zoom-out" type="button">Отдалить</button>
+              <button class="button button-inline" id="map-picker-reset" type="button">Сбросить вид</button>
+              <button class="button button-inline" id="map-picker-clear" type="button">Очистить точку</button>
+            </div>
+          </div>
+          <div
+            class="admin-map-picker"
+            id="admin-map-picker"
+            data-svg-url="{{ url_for('map_snapshot') }}"
+            data-map-x="{{ object_data.map_x }}"
+            data-map-y="{{ object_data.map_y }}"
+          ></div>
+          <span class="field-hint">Колесо мыши приближает карту, зажатие перемещает её, клик ставит метку. Координаты можно скорректировать и вручную.</span>
+        </div>
       </div>
     </section>
 
@@ -138,7 +163,7 @@
             <div class="photo-card-title">Фото {{ loop.index }}</div>
             <div class="field-grid">
               <label class="field">
-                <span class="field-label">URL</span>
+                <span class="field-label">Ссылка на фото</span>
                 <input class="field-input" type="url" name="photo_{{ loop.index }}_src" value="{{ photo.src }}" />
               </label>
               <label class="field">
@@ -146,7 +171,7 @@
                 <input class="field-input" type="text" name="photo_{{ loop.index }}_caption" value="{{ photo.caption }}" />
               </label>
               <label class="field">
-                <span class="field-label">Alt</span>
+                <span class="field-label">Альтернативный текст</span>
                 <input class="field-input" type="text" name="photo_{{ loop.index }}_alt" value="{{ photo.alt }}" />
               </label>
               <label class="field">
@@ -163,6 +188,9 @@
       </div>
     </section>
   </form>
+  <form id="category-create-form" method="post" action="{{ url_for('admin_category_create') }}">
+    <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
+  </form>
 
   <section class="editor-actions">
     <button class="button button-primary" type="submit" form="object-editor-form">{{ submit_label }}</button>
@@ -172,4 +200,8 @@
       </form>
     {% endif %}
   </section>
+{% endblock %}
+
+{% block scripts %}
+  <script type="module" src="{{ url_for('static', filename='admin/object-form.js') }}"></script>
 {% endblock %}

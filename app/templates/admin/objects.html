@@ -7,7 +7,7 @@
     <div>
       <div class="eyebrow">Объекты и данные</div>
       <h1 class="page-heading">Реестр объектов</h1>
-      <p class="page-copy">Все записи хранятся в SQLite и используются публичной картой, фильтрами, модальными карточками и голосованием жителей.</p>
+      <p class="page-copy">Здесь можно искать, фильтровать, редактировать и добавлять объекты, а также расширять список категорий.</p>
     </div>
     <div class="page-head-actions">
       <a class="button button-primary" href="{{ url_for('admin_object_create') }}">Добавить объект</a>
@@ -30,18 +30,48 @@
     {% endfor %}
   </section>
 
-  <section class="panel">
-    <div class="panel-toolbar">
-      <form class="searchbar" method="get" action="{{ url_for('admin_objects') }}">
-        <input class="searchbar-input" type="search" name="q" value="{{ query }}" placeholder="Поиск по названию, району, населённому пункту" />
+  <section class="panel panel-stack">
+    <div class="panel-toolbar panel-toolbar-split">
+      <form class="searchbar searchbar-wide" method="get" action="{{ url_for('admin_objects') }}">
+        <input class="searchbar-input" type="search" name="q" value="{{ filters.q }}" placeholder="Поиск по названию, району, населенному пункту или категории" />
+        <select class="field-input" name="category">
+          <option value="">Все категории</option>
+          {% for category in categories %}
+            <option value="{{ category }}" {% if filters.category == category %}selected{% endif %}>{{ category }}</option>
+          {% endfor %}
+        </select>
+        <select class="field-input" name="district">
+          <option value="">Все районы</option>
+          {% for district in districts %}
+            <option value="{{ district }}" {% if filters.district == district %}selected{% endif %}>{{ district }}</option>
+          {% endfor %}
+        </select>
+        <select class="field-input" name="status">
+          <option value="">Все статусы</option>
+          {% for status in statuses %}
+            <option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ status }}</option>
+          {% endfor %}
+        </select>
         <button class="button button-secondary" type="submit">Найти</button>
+        <a class="button button-secondary" href="{{ url_for('admin_objects') }}">Сбросить</a>
       </form>
-      <div class="panel-toolbar-copy">
-        Статусы:
-        {% for status in statuses %}
-          <span class="status-chip">{{ status }}: {{ stats.by_status.get(status, 0) }}</span>
-        {% endfor %}
-      </div>
+      <form class="category-form" method="post" action="{{ url_for('admin_category_create') }}">
+        <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
+        <label class="field">
+          <span class="field-label">Новая категория</span>
+          <div class="inline-field">
+            <input class="field-input" type="text" name="name" placeholder="Например, Спорт" required />
+            <button class="button button-primary" type="submit">Добавить категорию</button>
+          </div>
+        </label>
+      </form>
+    </div>
+
+    <div class="panel-toolbar-copy">
+      Статусы:
+      {% for status in statuses %}
+        <span class="status-chip">{{ status }}: {{ stats.by_status.get(status, 0) }}</span>
+      {% endfor %}
     </div>
 
     <div class="table-shell">
@@ -79,11 +109,38 @@
             </tr>
           {% else %}
             <tr>
-              <td colspan="6" class="empty-state">По текущему запросу объекты не найдены.</td>
+              <td colspan="6" class="empty-state">По текущим фильтрам объекты не найдены.</td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
+    </div>
+
+    <div class="pagination-bar">
+      <div class="pagination-summary">
+        Показано
+        {{ ((objects_pagination.page - 1) * objects_pagination.page_size) + 1 if objects_pagination.total_items else 0 }}
+        —
+        {{ ((objects_pagination.page - 1) * objects_pagination.page_size) + (objects | length) }}
+        из {{ objects_pagination.total_items }}
+      </div>
+      {% if objects_pagination.total_pages > 1 %}
+        <nav class="pagination-nav" aria-label="Пагинация реестра объектов">
+          {% if objects_pagination.has_prev %}
+            <a class="pagination-link" href="{{ update_query(page=objects_pagination.page - 1) }}">Назад</a>
+          {% endif %}
+          {% for item in objects_pagination.pages %}
+            {% if item %}
+              <a class="pagination-link {% if item == objects_pagination.page %}is-active{% endif %}" href="{{ update_query(page=item) }}">{{ item }}</a>
+            {% else %}
+              <span class="pagination-ellipsis">…</span>
+            {% endif %}
+          {% endfor %}
+          {% if objects_pagination.has_next %}
+            <a class="pagination-link" href="{{ update_query(page=objects_pagination.page + 1) }}">Вперёд</a>
+          {% endif %}
+        </nav>
+      {% endif %}
     </div>
   </section>
 {% endblock %}

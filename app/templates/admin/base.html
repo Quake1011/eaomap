@@ -8,35 +8,27 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="{{ url_for('static', filename='admin/admin.css') }}" />
+    {% block head_extra %}{% endblock %}
   </head>
   <body class="admin-page">
-    <header class="admin-topbar">
-      <div class="admin-brand-shell">
-        <div class="admin-brand">
-          <div class="admin-brand-mark">ЕАО</div>
-          <div>
-            <div class="admin-brand-title">Управление картой развития ЕАО</div>
-            <div class="admin-brand-subtitle">Объекты, мониторинг, аудит действий и пересборка map-only SVG</div>
-          </div>
-        </div>
-        {% if current_admin %}
+    {% if current_admin %}
+      <header class="admin-topbar">
+        <div>
           <nav class="admin-nav" aria-label="Основная навигация">
             <a class="admin-nav-link {% if request.endpoint == 'admin_monitoring' %}is-active{% endif %}" href="{{ url_for('admin_monitoring') }}">Мониторинг</a>
             <a class="admin-nav-link {% if request.endpoint in ['admin_objects', 'admin_object_create', 'admin_object_edit'] %}is-active{% endif %}" href="{{ url_for('admin_objects') }}">Объекты</a>
           </nav>
-        {% endif %}
-      </div>
+        </div>
 
-      <div class="admin-topbar-actions">
-        <a class="admin-link" href="{{ url_for('index') }}" target="_blank" rel="noreferrer">Открыть публичную карту</a>
-        {% if current_admin %}
+        <div class="admin-topbar-actions">
+          <a class="admin-link" href="{{ url_for('index') }}" target="_blank" rel="noreferrer">Открыть публичную карту</a>
           <div class="admin-user">{{ current_admin.username }}</div>
           <form method="post" action="{{ url_for('admin_logout') }}">
             <button class="button button-secondary" type="submit">Выйти</button>
           </form>
-        {% endif %}
-      </div>
-    </header>
+        </div>
+      </header>
+    {% endif %}
 
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
@@ -51,5 +43,6 @@
     <main class="admin-main">
       {% block content %}{% endblock %}
     </main>
+    {% block scripts %}{% endblock %}
   </body>
 </html>

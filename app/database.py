@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -44,6 +45,116 @@ def utc_now_iso() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
+def normalize_category_name(value: object) -> str:
+    return " ".join(str(value or "").strip().split())
+
+
+def normalize_search_text(value: object) -> str:
+    lowered = str(value or "").lower().replace("ё", "е")
+    collapsed = re.sub(r"[^0-9a-zа-я]+", " ", lowered, flags=re.IGNORECASE)
+    return " ".join(collapsed.split())
+
+
+def _search_ngrams(value: object) -> set[str]:
+    compact = normalize_search_text(value).replace(" ", "")
+    if not compact:
+        return set()
+    size = 2 if len(compact) <= 5 else 3
+    if len(compact) <= size:
+        return {compact}
+    return {compact[index : index + size] for index in range(len(compact) - size + 1)}
+
+
+def _dice_similarity(left: object, right: object) -> float:
+    left_ngrams = _search_ngrams(left)
+    right_ngrams = _search_ngrams(right)
+    if not left_ngrams or not right_ngrams:
+        return 0.0
+    overlap = len(left_ngrams & right_ngrams)
+    return (2 * overlap) / (len(left_ngrams) + len(right_ngrams))
+
+
+def _single_search_score(term: object, candidate: object) -> float:
+    normalized_term = normalize_search_text(term)
+    normalized_candidate = normalize_search_text(candidate)
+    if not normalized_term or not normalized_candidate:
+        return 0.0
+    candidate_words = normalized_candidate.split()
+    if normalized_term == normalized_candidate:
+        return 1.6
+    if normalized_term in normalized_candidate:
+        starts = normalized_candidate.startswith(normalized_term) or any(
+            word.startswith(normalized_term) for word in candidate_words
+        )
+        coverage = min(1.0, len(normalized_term) / max(1, len(normalized_candidate)))
+        return 1.05 + (0.18 if starts else 0.0) + (0.22 * coverage)
+    similarity = _dice_similarity(normalized_term, normalized_candidate)
+    for word in candidate_words:
+        similarity = max(similarity, _dice_similarity(normalized_term, word))
+    return similarity
+
+
+def search_query_score(query: object, values: list[object] | tuple[object, ...]) -> float:
+    normalized_query = normalize_search_text(query)
+    if not normalized_query:
+        return 1.0
+    candidates = [normalize_search_text(value) for value in values]
+    candidates = [value for value in candidates if value]
+    if not candidates:
+        return 0.0
+    aggregate = " ".join(candidates)
+    search_spaces = list(dict.fromkeys([aggregate, *candidates, *aggregate.split()]))
+    phrase_score = max(_single_search_score(normalized_query, candidate) for candidate in search_spaces)
+    terms = normalized_query.split()
+    term_score = 0.0
+    if terms:
+        term_score = sum(
+            max(_single_search_score(term, candidate) for candidate in search_spaces)
+            for term in terms
+        ) / len(terms)
+        if len(terms) > 1 and all(term in aggregate for term in terms):
+            term_score = max(term_score, 1.12)
+    return max(phrase_score, term_score)
+
+
+def search_query_threshold(query: object) -> float:
+    compact = normalize_search_text(query).replace(" ", "")
+    if len(compact) <= 2:
+        return 1.01
+    if len(compact) <= 4:
+        return 0.58
+    if len(compact) <= 7:
+        return 0.46
+    return 0.34
+
+
+def search_query_matches(query: object, values: list[object] | tuple[object, ...]) -> tuple[bool, float]:
+    score = search_query_score(query, values)
+    return score >= search_query_threshold(query), score
+
+
+def _resolve_category_name(connection: sqlite3.Connection, value: object) -> str:
+    normalized = normalize_category_name(value)
+    if not normalized:
+        return ""
+    existing = connection.execute(
+        "SELECT name FROM categories WHERE lower(name) = lower(?) LIMIT 1",
+        (normalized,),
+    ).fetchone()
+    return str(existing["name"]) if existing else normalized
+
+
+def _ensure_category(connection: sqlite3.Connection, value: object) -> str:
+    resolved = _resolve_category_name(connection, value)
+    if not resolved:
+        return ""
+    connection.execute(
+        "INSERT OR IGNORE INTO categories (name, created_at) VALUES (?, ?)",
+        (resolved, utc_now_iso()),
+    )
+    return resolved
+
+
 def connect_db() -> sqlite3.Connection:
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DATABASE_PATH)
@@ -76,6 +187,12 @@ def initialize_database() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS categories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
                 created_at TEXT NOT NULL
             );
 
@@ -113,6 +230,7 @@ def initialize_database() -> None:
             CREATE INDEX IF NOT EXISTS idx_objects_district ON objects(district);
             CREATE INDEX IF NOT EXISTS idx_objects_category ON objects(category);
             CREATE INDEX IF NOT EXISTS idx_objects_status ON objects(status);
+            CREATE INDEX IF NOT EXISTS idx_categories_name ON categories(name);
 
             CREATE TABLE IF NOT EXISTS object_feedback_votes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -157,8 +275,36 @@ def initialize_database() -> None:
                 ON admin_audit_log(district);
             """
         )
+        _seed_categories(connection)
         _seed_admin_accounts(connection)
         _bootstrap_demo_dataset(connection)
+
+
+def _seed_categories(connection: sqlite3.Connection) -> None:
+    now = utc_now_iso()
+    existing_names = {
+        normalize_category_name(row["name"]).casefold()
+        for row in connection.execute("SELECT name FROM categories").fetchall()
+        if normalize_category_name(row["name"])
+    }
+    for category in CATEGORIES:
+        normalized = normalize_category_name(category)
+        if normalized.casefold() in existing_names:
+            continue
+        connection.execute(
+            "INSERT INTO categories (name, created_at) VALUES (?, ?)",
+            (normalized, now),
+        )
+        existing_names.add(normalized.casefold())
+    for row in connection.execute("SELECT DISTINCT category FROM objects WHERE TRIM(category) != ''").fetchall():
+        category_name = normalize_category_name(row["category"])
+        if not category_name or category_name.casefold() in existing_names:
+            continue
+        connection.execute(
+            "INSERT INTO categories (name, created_at) VALUES (?, ?)",
+            (category_name, now),
+        )
+        existing_names.add(category_name.casefold())
 
 
 def _seed_admin_accounts(connection: sqlite3.Connection) -> None:
@@ -398,7 +544,7 @@ def _set_state(connection: sqlite3.Connection, key: str, value: str) -> None:
 def _object_payload_from_dict(data: dict[str, object], modified_at: str | None = None) -> dict[str, object]:
     return {
         "name": str(data.get("name", "")).strip(),
-        "category": str(data.get("category", "")).strip(),
+        "category": normalize_category_name(data.get("category", "")),
         "district": str(data.get("district", "")).strip(),
         "locality": str(data.get("locality", "")).strip(),
         "status": str(data.get("status", "")).strip(),
@@ -510,17 +656,99 @@ def get_public_object_detail(object_id: int) -> dict[str, object] | None:
     return item if item else None
 
 
-def list_objects(search_query: str = "") -> list[dict[str, object]]:
-    search = str(search_query or "").strip()
-    sql = "SELECT * FROM objects"
+def _object_filters_sql(
+    filters: dict[str, object] | None = None,
+    *,
+    include_search: bool = True,
+) -> tuple[str, list[object]]:
+    settings = filters or {}
+    sql = " FROM objects WHERE 1 = 1"
     params: list[object] = []
-    if search:
-        sql += " WHERE name LIKE ? OR locality LIKE ? OR district LIKE ? OR category LIKE ?"
+    search = str(settings.get("q", "") or "").strip()
+    if include_search and search:
+        sql += " AND (name LIKE ? OR locality LIKE ? OR district LIKE ? OR category LIKE ?)"
         token = f"%{search}%"
         params.extend([token, token, token, token])
-    sql += " ORDER BY modified_at DESC, name COLLATE NOCASE ASC"
+    if settings.get("category"):
+        sql += " AND category = ?"
+        params.append(str(settings["category"]))
+    if settings.get("district"):
+        sql += " AND district = ?"
+        params.append(str(settings["district"]))
+    if settings.get("status"):
+        sql += " AND status = ?"
+        params.append(str(settings["status"]))
+    return sql, params
+
+
+def _object_search_values(item: dict[str, object]) -> tuple[object, ...]:
+    return (
+        item.get("name"),
+        item.get("locality"),
+        item.get("district"),
+        item.get("category"),
+        item.get("status"),
+        item.get("year"),
+        item.get("stage"),
+        item.get("description"),
+        item.get("responsible"),
+        item.get("customer"),
+        item.get("supervisor"),
+        item.get("contractor"),
+        " ".join(item.get("tags", []) or []),
+    )
+
+
+def _list_objects_fuzzy(filters: dict[str, object] | None = None) -> list[dict[str, object]]:
+    settings = filters or {}
+    sql, params = _object_filters_sql(settings, include_search=False)
+    query = f"SELECT *{sql} ORDER BY modified_at DESC, name COLLATE NOCASE ASC"
     with db_cursor() as connection:
-        rows = connection.execute(sql, params).fetchall()
+        rows = connection.execute(query, params).fetchall()
+    items = [_row_to_object(row) for row in rows]
+    search = str(settings.get("q", "") or "").strip()
+    if not search:
+        return items
+    scored: list[tuple[float, dict[str, object]]] = []
+    for item in items:
+        matched, score = search_query_matches(search, _object_search_values(item))
+        if matched:
+            scored.append((score, item))
+    scored.sort(key=lambda entry: str(entry[1].get("name", "")).casefold())
+    scored.sort(key=lambda entry: str(entry[1].get("modified_at", "")), reverse=True)
+    scored.sort(key=lambda entry: entry[0], reverse=True)
+    return [item for _, item in scored]
+
+
+def count_objects(filters: dict[str, object] | None = None) -> int:
+    settings = filters or {}
+    if settings.get("q"):
+        return len(_list_objects_fuzzy(settings))
+    sql, params = _object_filters_sql(settings)
+    with db_cursor() as connection:
+        return int(connection.execute(f"SELECT COUNT(*){sql}", params).fetchone()[0])
+
+
+def list_objects(
+    filters: dict[str, object] | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[dict[str, object]]:
+    settings = filters or {}
+    if settings.get("q"):
+        items = _list_objects_fuzzy(settings)
+        if limit is None:
+            return items[max(0, int(offset)) :]
+        safe_offset = max(0, int(offset))
+        safe_limit = max(1, min(int(limit), 500))
+        return items[safe_offset : safe_offset + safe_limit]
+    sql, params = _object_filters_sql(settings)
+    query = f"SELECT *{sql} ORDER BY modified_at DESC, name COLLATE NOCASE ASC"
+    if limit is not None:
+        query += " LIMIT ? OFFSET ?"
+        params.extend([max(1, min(int(limit), 500)), max(0, int(offset))])
+    with db_cursor() as connection:
+        rows = connection.execute(query, params).fetchall()
     return [_row_to_object(row) for row in rows]
 
 
@@ -536,6 +764,7 @@ def get_object(object_id: int, with_frontend_id: bool = False) -> dict[str, obje
 def create_object(data: dict[str, object]) -> int:
     payload = _object_payload_from_dict(data)
     with db_cursor(commit=True) as connection:
+        payload["category"] = _ensure_category(connection, payload["category"])
         cursor = connection.execute(
             """
             INSERT INTO objects (
@@ -558,6 +787,7 @@ def update_object(object_id: int, data: dict[str, object]) -> None:
     payload = _object_payload_from_dict(data)
     payload["id"] = object_id
     with db_cursor(commit=True) as connection:
+        payload["category"] = _ensure_category(connection, payload["category"])
         connection.execute(
             """
             UPDATE objects
@@ -622,6 +852,33 @@ def get_admin(admin_id: int) -> dict[str, object] | None:
     return {"id": int(row["id"]), "username": row["username"]} if row else None
 
 
+def list_categories() -> list[str]:
+    with db_cursor() as connection:
+        rows = connection.execute(
+            "SELECT name FROM categories ORDER BY name COLLATE NOCASE ASC"
+        ).fetchall()
+    categories: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        normalized = normalize_category_name(row["name"])
+        if not normalized:
+            continue
+        key = normalized.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        categories.append(normalized)
+    return categories
+
+
+def create_category(name: str) -> str:
+    normalized = normalize_category_name(name)
+    if not normalized:
+        raise ValueError("Название категории обязательно.")
+    with db_cursor(commit=True) as connection:
+        return _ensure_category(connection, normalized)
+
+
 def list_admins() -> list[dict[str, object]]:
     with db_cursor() as connection:
         rows = connection.execute(
@@ -681,10 +938,12 @@ def log_audit_event(
         )
 
 
-def list_audit_log(filters: dict[str, object] | None = None, limit: int = 200) -> list[dict[str, object]]:
-    settings = filters or {}
+def _audit_log_filters_sql(
+    settings: dict[str, object],
+    *,
+    include_search: bool = True,
+) -> tuple[str, list[object]]:
     sql = """
-        SELECT *
         FROM admin_audit_log
         WHERE 1 = 1
     """
@@ -707,7 +966,7 @@ def list_audit_log(filters: dict[str, object] | None = None, limit: int = 200) -
     if settings.get("status"):
         sql += " AND status = ?"
         params.append(str(settings["status"]))
-    if settings.get("q"):
+    if include_search and settings.get("q"):
         token = f"%{str(settings['q']).strip()}%"
         sql += " AND (entity_label LIKE ? OR details_json LIKE ? OR username LIKE ?)"
         params.extend([token, token, token])
@@ -717,8 +976,71 @@ def list_audit_log(filters: dict[str, object] | None = None, limit: int = 200) -
     if settings.get("until"):
         sql += " AND created_at <= ?"
         params.append(str(settings["until"]))
-    sql += " ORDER BY created_at DESC LIMIT ?"
-    params.append(max(20, min(int(limit), 500)))
+    return sql, params
+
+
+def _audit_search_values(event: dict[str, object]) -> tuple[object, ...]:
+    return (
+        event.get("entity_label"),
+        event.get("username"),
+        event.get("action"),
+        event.get("entity_type"),
+        event.get("district"),
+        event.get("category"),
+        event.get("status"),
+        event.get("created_at"),
+        json.dumps(event.get("details", {}), ensure_ascii=False),
+    )
+
+
+def _list_audit_log_fuzzy(filters: dict[str, object] | None = None) -> list[dict[str, object]]:
+    settings = filters or {}
+    filter_sql, params = _audit_log_filters_sql(settings, include_search=False)
+    sql = f"SELECT * {filter_sql} ORDER BY created_at DESC"
+    with db_cursor() as connection:
+        rows = connection.execute(sql, params).fetchall()
+    events = [_row_to_audit_event(row) for row in rows]
+    search = str(settings.get("q", "") or "").strip()
+    if not search:
+        return events
+    scored: list[tuple[float, dict[str, object]]] = []
+    for event in events:
+        matched, score = search_query_matches(search, _audit_search_values(event))
+        if matched:
+            scored.append((score, event))
+    scored.sort(key=lambda entry: str(entry[1].get("entity_label", "")).casefold())
+    scored.sort(key=lambda entry: str(entry[1].get("created_at", "")), reverse=True)
+    scored.sort(key=lambda entry: entry[0], reverse=True)
+    return [event for _, event in scored]
+
+
+def count_audit_log(filters: dict[str, object] | None = None) -> int:
+    settings = filters or {}
+    if settings.get("q"):
+        return len(_list_audit_log_fuzzy(settings))
+    filter_sql, params = _audit_log_filters_sql(settings)
+    sql = f"SELECT COUNT(*) {filter_sql}"
+    with db_cursor() as connection:
+        return int(connection.execute(sql, params).fetchone()[0])
+
+
+def list_audit_log(
+    filters: dict[str, object] | None = None,
+    limit: int = 200,
+    offset: int = 0,
+) -> list[dict[str, object]]:
+    settings = filters or {}
+    if settings.get("q"):
+        events = _list_audit_log_fuzzy(settings)
+        safe_offset = max(0, int(offset))
+        safe_limit = max(20, min(int(limit), 500))
+        return events[safe_offset : safe_offset + safe_limit]
+    filter_sql, params = _audit_log_filters_sql(settings)
+    sql = f"SELECT * {filter_sql} ORDER BY created_at DESC LIMIT ? OFFSET ?"
+    params.extend([
+        max(20, min(int(limit), 500)),
+        max(0, int(offset)),
+    ])
 
     with db_cursor() as connection:
         rows = connection.execute(sql, params).fetchall()

@@ -7,14 +7,11 @@
     <div>
       <div class="eyebrow">Мониторинг и аудит</div>
       <h1 class="page-heading">Состояние данных и журнал действий</h1>
-      <p class="page-copy">Панель показывает текущий объём объектов, активность администраторов, публичные голосования, частоту пересборок карты и историю изменений по ключевым параметрам.</p>
+      <p class="page-copy">Здесь собраны показатели по объектам, активность администраторов, публичные голоса и история изменений с фильтрацией по ключевым параметрам.</p>
     </div>
     <div class="page-head-actions">
       <form method="post" action="{{ url_for('admin_regenerate') }}">
         <button class="button button-secondary" type="submit">Пересобрать карту</button>
-      </form>
-      <form method="post" action="{{ url_for('admin_reseed_demo') }}" onsubmit="return confirm('Перезаписать тестовые данные во всех таблицах?');">
-        <button class="button button-danger" type="submit">Перезалить демо-данные</button>
       </form>
     </div>
   </section>
@@ -59,6 +56,8 @@
             <span>{{ category }}</span>
             <strong>{{ monitoring.stats.by_category.get(category, 0) }}</strong>
           </div>
+        {% else %}
+          <div class="empty-state">Категории пока не добавлены.</div>
         {% endfor %}
       </div>
     </article>
@@ -108,7 +107,7 @@
       <div class="metric-grid">
         {% for row in monitoring.action_breakdown %}
           <div class="metric-tile">
-            <span class="metric-tile-label">{{ row.action }}</span>
+            <span class="metric-tile-label">{{ translate_audit_action(row.action) }}</span>
             <strong class="metric-tile-value">{{ row.count }}</strong>
           </div>
         {% else %}
@@ -123,12 +122,12 @@
         {% for row in monitoring.recent_events %}
           <article class="activity-item">
             <div class="activity-meta">
-              <span class="activity-badge">{{ row.action }}</span>
+              <span class="activity-badge">{{ translate_audit_action(row.action) }}</span>
               <time>{{ row.created_at }}</time>
             </div>
             <div class="activity-main">
-              <strong>{{ row.entity_label or row.username or row.entity_type or "Системное событие" }}</strong>
-              <span>{{ row.username or "system" }}</span>
+              <strong>{{ row.entity_label or translate_audit_entity_type(row.entity_type) }}</strong>
+              <span>{{ translate_audit_actor(row.username) }}</span>
             </div>
             <div class="activity-copy">
               {% if row.district %}<span>{{ row.district }}</span>{% endif %}
@@ -153,7 +152,7 @@
           {% for admin in admin_accounts %}
             <option value="{{ admin.username }}" {% if filters.username == admin.username %}selected{% endif %}>{{ admin.username }}</option>
           {% endfor %}
-          <option value="public" {% if filters.username == "public" %}selected{% endif %}>public</option>
+          <option value="public" {% if filters.username == "public" %}selected{% endif %}>{{ translate_audit_actor("public") }}</option>
         </select>
       </label>
       <label class="field">
@@ -161,7 +160,7 @@
         <select class="field-input" name="action">
           <option value="">Все</option>
           {% for action in audit_actions %}
-            <option value="{{ action }}" {% if filters.action == action %}selected{% endif %}>{{ action }}</option>
+            <option value="{{ action }}" {% if filters.action == action %}selected{% endif %}>{{ translate_audit_action(action) }}</option>
           {% endfor %}
         </select>
       </label>
@@ -170,7 +169,7 @@
         <select class="field-input" name="entity_type">
           <option value="">Все</option>
           {% for entity_type in audit_entity_types %}
-            <option value="{{ entity_type }}" {% if filters.entity_type == entity_type %}selected{% endif %}>{{ entity_type }}</option>
+            <option value="{{ entity_type }}" {% if filters.entity_type == entity_type %}selected{% endif %}>{{ translate_audit_entity_type(entity_type) }}</option>
           {% endfor %}
         </select>
       </label>
@@ -238,15 +237,15 @@
           {% for row in audit_rows %}
             <tr>
               <td class="audit-time">{{ row.created_at }}</td>
-              <td><span class="audit-badge">{{ row.action }}</span></td>
+              <td><span class="audit-badge">{{ translate_audit_action(row.action) }}</span></td>
               <td>
-                <div class="table-title">{{ row.username or "system" }}</div>
+                <div class="table-title">{{ translate_audit_actor(row.username) }}</div>
                 {% if row.ip_hash %}
                   <div class="table-subtitle">{{ row.ip_hash[:14] }}…</div>
                 {% endif %}
               </td>
               <td>
-                <div class="table-title">{{ row.entity_type or "—" }}</div>
+                <div class="table-title">{{ translate_audit_entity_type(row.entity_type) }}</div>
                 <div class="table-subtitle">{{ row.entity_label or "—" }}</div>
               </td>
               <td>
@@ -258,7 +257,7 @@
               </td>
               <td>
                 {% if row.details %}
-                  <pre class="audit-details">{{ row.details | tojson(indent=2) }}</pre>
+                  <pre class="audit-details">{{ translate_audit_details(row.details) | tojson(indent=2) }}</pre>
                 {% else %}
                   <span class="table-subtitle">—</span>
                 {% endif %}
@@ -271,6 +270,32 @@
           {% endfor %}
         </tbody>
       </table>
+    </div>
+    <div class="pagination-bar">
+      <div class="pagination-summary">
+        Показано
+        {{ ((audit_pagination.page - 1) * audit_pagination.page_size) + 1 if audit_pagination.total_items else 0 }}
+        —
+        {{ ((audit_pagination.page - 1) * audit_pagination.page_size) + (audit_rows | length) }}
+        из {{ audit_pagination.total_items }}
+      </div>
+      {% if audit_pagination.total_pages > 1 %}
+        <nav class="pagination-nav" aria-label="Пагинация журнала">
+          {% if audit_pagination.has_prev %}
+            <a class="pagination-link" href="{{ update_query(page=audit_pagination.page - 1) }}">Назад</a>
+          {% endif %}
+          {% for item in audit_pagination.pages %}
+            {% if item %}
+              <a class="pagination-link {% if item == audit_pagination.page %}is-active{% endif %}" href="{{ update_query(page=item) }}">{{ item }}</a>
+            {% else %}
+              <span class="pagination-ellipsis">…</span>
+            {% endif %}
+          {% endfor %}
+          {% if audit_pagination.has_next %}
+            <a class="pagination-link" href="{{ update_query(page=audit_pagination.page + 1) }}">Вперёд</a>
+          {% endif %}
+        </nav>
+      {% endif %}
     </div>
   </section>
 {% endblock %}
