@@ -43,6 +43,7 @@ DEFAULT_ADMIN_ACCOUNTS = [
     ("editor", os.environ.get("EAO_EDITOR_PASSWORD", "editor12345")),
     ("monitor", os.environ.get("EAO_MONITOR_PASSWORD", "monitor12345")),
 ]
+DEMO_PHOTO_SOURCE_PATTERN = re.compile(r"^https?://picsum\.photos/seed/([^/?#]+)/1280/860/?$", re.IGNORECASE)
 
 
 def utc_now_iso() -> str:
@@ -51,6 +52,33 @@ def utc_now_iso() -> str:
 
 def normalize_category_name(value: object) -> str:
     return " ".join(str(value or "").strip().split())
+
+
+def normalize_demo_photo_src(value: object) -> str:
+    raw_value = str(value or "").strip()
+    if not raw_value:
+        return ""
+    match = DEMO_PHOTO_SOURCE_PATTERN.match(raw_value)
+    if match:
+        return f"/api/demo-photo/{match.group(1)}.svg"
+    return raw_value
+
+
+def normalize_object_photos(photos: list[dict[str, object]] | tuple[dict[str, object], ...] | None) -> list[dict[str, str]]:
+    normalized_photos: list[dict[str, str]] = []
+    for photo in list(photos or []):
+        if not isinstance(photo, dict):
+            continue
+        normalized_photos.append(
+            {
+                "src": normalize_demo_photo_src(photo.get("src", "")),
+                "alt": str(photo.get("alt", "")).strip(),
+                "caption": str(photo.get("caption", "")).strip(),
+                "updated_at": str(photo.get("updated_at", "")).strip(),
+                "stage": str(photo.get("stage", "")).strip(),
+            }
+        )
+    return normalized_photos
 
 
 def normalize_search_text(value: object) -> str:
@@ -220,6 +248,7 @@ def initialize_database() -> None:
                 updated_at TEXT NOT NULL DEFAULT '',
                 budget TEXT NOT NULL DEFAULT '',
                 risk TEXT NOT NULL DEFAULT '',
+                approximate_address TEXT NOT NULL DEFAULT '',
                 tags_json TEXT NOT NULL DEFAULT '[]',
                 photos_json TEXT NOT NULL DEFAULT '[]',
                 likes INTEGER NOT NULL DEFAULT 0,
@@ -288,6 +317,8 @@ def initialize_database() -> None:
         _seed_categories(connection)
         _seed_admin_accounts(connection)
         _bootstrap_demo_dataset(connection)
+        _normalize_demo_photo_sources(connection)
+        _sync_missing_object_coordinates(connection)
 
 
 def _ensure_objects_geolocation_columns(connection: sqlite3.Connection) -> None:
@@ -295,6 +326,8 @@ def _ensure_objects_geolocation_columns(connection: sqlite3.Connection) -> None:
         str(row["name"])
         for row in connection.execute("PRAGMA table_info(objects)").fetchall()
     }
+    if "approximate_address" not in columns:
+        connection.execute("ALTER TABLE objects ADD COLUMN approximate_address TEXT NOT NULL DEFAULT ''")
     if "latitude" not in columns:
         connection.execute("ALTER TABLE objects ADD COLUMN latitude REAL")
     if "longitude" not in columns:
@@ -416,16 +449,17 @@ def _seed_demo_dataset(connection: sqlite3.Connection) -> None:
         INSERT INTO objects (
             name, category, district, locality, status, year, stage, description,
             responsible, customer, supervisor, contractor, progress, start_date,
-            deadline, updated_at, budget, risk, tags_json, photos_json, likes, dislikes, map_x, map_y, latitude, longitude, modified_at
+            deadline, updated_at, budget, risk, approximate_address, tags_json, photos_json, likes, dislikes, map_x, map_y, latitude, longitude, modified_at
         )
         VALUES (
             :name, :category, :district, :locality, :status, :year, :stage, :description,
             :responsible, :customer, :supervisor, :contractor, :progress, :start_date,
-            :deadline, :updated_at, :budget, :risk, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :latitude, :longitude, :modified_at
+            :deadline, :updated_at, :budget, :risk, :approximate_address, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :latitude, :longitude, :modified_at
         )
         """,
         rows,
     )
+    _sync_missing_object_coordinates(connection)
 
     admin_rows = connection.execute(
         "SELECT id, username FROM admins ORDER BY id ASC"
@@ -585,7 +619,119 @@ def _set_state(connection: sqlite3.Connection, key: str, value: str) -> None:
     )
 
 
+def _normalize_demo_photo_sources(connection: sqlite3.Connection) -> int:
+    rows = connection.execute(
+        "SELECT id, photos_json FROM objects WHERE photos_json IS NOT NULL AND TRIM(photos_json) != ''"
+    ).fetchall()
+    updates: list[tuple[str, int]] = []
+    for row in rows:
+        try:
+            photos = json.loads(row["photos_json"] or "[]")
+        except json.JSONDecodeError:
+            continue
+        normalized_photos = normalize_object_photos(photos)
+        if normalized_photos == photos:
+            continue
+        updates.append((json.dumps(normalized_photos, ensure_ascii=False), int(row["id"])))
+    if not updates:
+        return 0
+    connection.executemany(
+        "UPDATE objects SET photos_json = ? WHERE id = ?",
+        updates,
+    )
+    return len(updates)
+
+
+def _sync_missing_object_coordinates(connection: sqlite3.Connection) -> int:
+    missing_count = int(
+        connection.execute(
+            "SELECT COUNT(*) FROM objects WHERE latitude IS NULL OR longitude IS NULL"
+        ).fetchone()[0]
+    )
+    if missing_count <= 0:
+        return 0
+
+    rows = connection.execute(
+        "SELECT * FROM objects ORDER BY id ASC"
+    ).fetchall()
+    if not rows:
+        return 0
+
+    from app.osm_bundle import resolve_object_coordinates
+
+    items = [_row_to_object(row, with_frontend_id=True) for row in rows]
+    resolved_items = resolve_object_coordinates(items)
+    stored_by_id = {
+        int(row["id"]): (row["latitude"], row["longitude"])
+        for row in rows
+    }
+    updates: list[tuple[float, float, int]] = []
+    for item in resolved_items:
+        object_id = int(item.get("db_id") or 0)
+        if object_id <= 0:
+            continue
+        latitude = item.get("latitude")
+        longitude = item.get("longitude")
+        if latitude is None or longitude is None:
+            continue
+        current_latitude, current_longitude = stored_by_id.get(object_id, (None, None))
+        if current_latitude is not None and current_longitude is not None:
+            continue
+        updates.append((float(latitude), float(longitude), object_id))
+
+    if not updates:
+        return 0
+
+    connection.executemany(
+        """
+        UPDATE objects
+        SET latitude = ?, longitude = ?
+        WHERE id = ?
+        """,
+        updates,
+    )
+    return len(updates)
+
+
+def sync_missing_object_coordinates() -> int:
+    with db_cursor(commit=True) as connection:
+        return _sync_missing_object_coordinates(connection)
+
+
+def _ensure_object_coordinates(
+    connection: sqlite3.Connection,
+    object_id: int,
+    *,
+    force: bool = False,
+) -> bool:
+    row = connection.execute(
+        "SELECT * FROM objects WHERE id = ?",
+        (object_id,),
+    ).fetchone()
+    if not row:
+        return False
+    if not force and row["latitude"] is not None and row["longitude"] is not None:
+        return False
+
+    from app.osm_bundle import resolve_single_object_coordinates
+
+    resolved = resolve_single_object_coordinates(_row_to_object(row, with_frontend_id=True))
+    if not resolved or resolved.get("latitude") is None or resolved.get("longitude") is None:
+        return False
+
+    connection.execute(
+        """
+        UPDATE objects
+        SET latitude = ?, longitude = ?
+        WHERE id = ?
+        """,
+        (float(resolved["latitude"]), float(resolved["longitude"]), object_id),
+    )
+    return True
+
+
 def _object_payload_from_dict(data: dict[str, object], modified_at: str | None = None) -> dict[str, object]:
+    normalized_photos = normalize_object_photos(list(data.get("photos", []) or []))
     return {
         "name": str(data.get("name", "")).strip(),
         "category": normalize_category_name(data.get("category", "")),
@@ -605,8 +751,9 @@ def _object_payload_from_dict(data: dict[str, object], modified_at: str | None =
         "updated_at": str(data.get("updated_at", "")).strip(),
         "budget": str(data.get("budget", "")).strip(),
         "risk": str(data.get("risk", "")).strip(),
+        "approximate_address": str(data.get("approximate_address", "")).strip(),
         "tags_json": json.dumps(list(data.get("tags", []) or []), ensure_ascii=False),
-        "photos_json": json.dumps(list(data.get("photos", []) or []), ensure_ascii=False),
+        "photos_json": json.dumps(normalized_photos, ensure_ascii=False),
         "likes": max(0, int(data.get("likes", 0) or 0)),
         "dislikes": max(0, int(data.get("dislikes", 0) or 0)),
         "map_x": data.get("map_x"),
@@ -638,6 +785,7 @@ def _row_to_object(row: sqlite3.Row, with_frontend_id: bool = False) -> dict[str
         "updated_at": row["updated_at"],
         "budget": row["budget"],
         "risk": row["risk"],
+        "approximate_address": row["approximate_address"],
         "tags": json.loads(row["tags_json"] or "[]"),
         "photos": json.loads(row["photos_json"] or "[]"),
         "likes": int(row["likes"] or 0),
@@ -655,11 +803,7 @@ def _row_to_object(row: sqlite3.Row, with_frontend_id: bool = False) -> dict[str
 
 def _summary_from_object(item: dict[str, object]) -> dict[str, object]:
     photos = list(item.get("photos", []) or [])
-    cover_photo = photos[0] if photos else {}
-    description = str(item.get("description", "")).strip()
-    description_preview = description[:180].rstrip()
-    if len(description) > 180:
-        description_preview = f"{description_preview}…"
+    description_preview = _description_preview_from_text(item.get("description", ""))
     return {
         "id": item.get("id"),
         "db_id": item.get("db_id"),
@@ -672,6 +816,7 @@ def _summary_from_object(item: dict[str, object]) -> dict[str, object]:
         "stage": item.get("stage"),
         "progress": item.get("progress"),
         "updated_at": item.get("updated_at"),
+        "approximate_address": item.get("approximate_address"),
         "description_preview": description_preview,
         "likes": item.get("likes", 0),
         "dislikes": item.get("dislikes", 0),
@@ -679,9 +824,16 @@ def _summary_from_object(item: dict[str, object]) -> dict[str, object]:
         "map_y": item.get("map_y"),
         "latitude": item.get("latitude"),
         "longitude": item.get("longitude"),
-        "cover_photo": cover_photo,
         "photos_count": len(photos),
     }
+
+
+def _description_preview_from_text(value: object, limit: int = 180) -> str:
+    description = str(value or "").strip()
+    preview = description[:limit].rstrip()
+    if len(description) > limit:
+        return f"{preview}…"
+    return preview
 
 
 def hash_feedback_ip(ip_address: str | None) -> str:
@@ -709,6 +861,47 @@ def fetch_objects_for_map() -> list[dict[str, object]]:
 
 def list_public_objects() -> list[dict[str, object]]:
     return [_summary_from_object(item) for item in fetch_objects_for_map()]
+
+
+def list_public_object_summaries() -> list[dict[str, object]]:
+    with db_cursor() as connection:
+        rows = connection.execute(
+            """
+            SELECT
+                id,
+                name,
+                category,
+                district,
+                locality,
+                status,
+                year,
+                stage,
+                description,
+                approximate_address,
+                latitude,
+                longitude
+            FROM objects
+            ORDER BY name COLLATE NOCASE ASC
+            """
+        ).fetchall()
+    return [
+        {
+            "id": f"db-{row['id']}",
+            "db_id": row["id"],
+            "name": row["name"],
+            "category": row["category"],
+            "district": row["district"],
+            "locality": row["locality"],
+            "status": row["status"],
+            "year": row["year"],
+            "stage": row["stage"],
+            "approximate_address": row["approximate_address"],
+            "description_preview": _description_preview_from_text(row["description"]),
+            "latitude": row["latitude"],
+            "longitude": row["longitude"],
+        }
+        for row in rows
+    ]
 
 
 def get_public_object_detail(object_id: int) -> dict[str, object] | None:
@@ -751,6 +944,7 @@ def _object_search_values(item: dict[str, object]) -> tuple[object, ...]:
         item.get("year"),
         item.get("stage"),
         item.get("description"),
+        item.get("approximate_address"),
         item.get("responsible"),
         item.get("customer"),
         item.get("supervisor"),
@@ -830,17 +1024,20 @@ def create_object(data: dict[str, object]) -> int:
             INSERT INTO objects (
                 name, category, district, locality, status, year, stage, description,
                 responsible, customer, supervisor, contractor, progress, start_date,
-                deadline, updated_at, budget, risk, tags_json, photos_json, likes, dislikes, map_x, map_y, latitude, longitude, modified_at
+                deadline, updated_at, budget, risk, approximate_address, tags_json, photos_json, likes, dislikes, map_x, map_y, latitude, longitude, modified_at
             )
             VALUES (
                 :name, :category, :district, :locality, :status, :year, :stage, :description,
                 :responsible, :customer, :supervisor, :contractor, :progress, :start_date,
-                :deadline, :updated_at, :budget, :risk, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :latitude, :longitude, :modified_at
+                :deadline, :updated_at, :budget, :risk, :approximate_address, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :latitude, :longitude, :modified_at
             )
             """,
             payload,
         )
-        return int(cursor.lastrowid)
+        object_id = int(cursor.lastrowid)
+        if payload["latitude"] is None or payload["longitude"] is None:
+            _ensure_object_coordinates(connection, object_id, force=True)
+        return object_id
 
 
 def update_object(object_id: int, data: dict[str, object]) -> None:
@@ -870,6 +1067,7 @@ def update_object(object_id: int, data: dict[str, object]) -> None:
                 updated_at = :updated_at,
                 budget = :budget,
                 risk = :risk,
+                approximate_address = :approximate_address,
                 tags_json = :tags_json,
                 photos_json = :photos_json,
                 likes = :likes,
@@ -883,6 +1081,8 @@ def update_object(object_id: int, data: dict[str, object]) -> None:
             """,
             payload,
         )
+        if payload["latitude"] is None or payload["longitude"] is None:
+            _ensure_object_coordinates(connection, object_id, force=True)
 
 
 def delete_object(object_id: int) -> None:
@@ -1621,6 +1821,7 @@ def diff_object_payload(before: dict[str, object], after: dict[str, object]) -> 
         "updated_at",
         "budget",
         "risk",
+        "approximate_address",
         "tags",
         "photos",
         "map_x",

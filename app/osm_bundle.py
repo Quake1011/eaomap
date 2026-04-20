@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ from generate_eao_svg import (
     parse_osm,
     polygon_centroid,
     settlement_priority,
+    simplify_ring,
     stable_text_seed,
 )
 
@@ -19,10 +22,33 @@ from generate_eao_svg import (
 ROOT_DIR = Path(__file__).resolve().parents[1]
 RAW_OSM_CACHE_PATH = ROOT_DIR / "cache" / "eao_osm.json"
 MAP_BUNDLE_CACHE_PATH = ROOT_DIR / "cache" / "eao_map_bundle.json"
-MAP_BUNDLE_VERSION = 3
+MAP_BUNDLE_VERSION = 4
+MAP_GEOMETRY_SIMPLIFY_TOLERANCE = 0.0002
 
 _MAP_BUNDLE_MEMORY_CACHE: dict[str, Any] | None = None
+_MAP_BUNDLE_JSON_MEMORY_CACHE: str | None = None
 _DISTRIBUTED_POINT_CACHE: dict[tuple[str, str, int], list[tuple[float, float]]] = {}
+_SETTLEMENT_HINT_FUZZY_THRESHOLD = 0.84
+_SETTLEMENT_HINT_PLACE_PRIORITY = {
+    "city": 4,
+    "town": 3,
+    "village": 2,
+    "hamlet": 1,
+    "locality": 1,
+}
+_SETTLEMENT_HINT_PREFIXES = {
+    "г",
+    "гор",
+    "город",
+    "пгт",
+    "пос",
+    "поселок",
+    "с",
+    "село",
+    "д",
+    "дер",
+    "деревня",
+}
 
 
 def _close_ring(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -48,20 +74,27 @@ def _polygon_area(points: list[tuple[float, float]]) -> float:
 
 
 def _build_polygon_geometry(shape) -> dict[str, object]:
+    def build_ring(points: list[tuple[float, float]]) -> list[list[float]]:
+        closed_ring = _close_ring(points)
+        simplified_ring = simplify_ring(closed_ring, MAP_GEOMETRY_SIMPLIFY_TOLERANCE)
+        if len(simplified_ring) < 4:
+            simplified_ring = closed_ring
+        return [[_round_coord(lon), _round_coord(lat)] for lon, lat in simplified_ring]
+
     polygons: list[list[list[list[float]]]] = []
     available_inners = [inner for inner in getattr(shape, "inners", []) if len(inner) >= 3]
     assigned_inners: set[int] = set()
     for outer_index, outer in enumerate(shape.outers):
         if len(outer) < 3:
             continue
-        polygon = [[[_round_coord(lon), _round_coord(lat)] for lon, lat in _close_ring(outer)]]
+        polygon = [build_ring(outer)]
         for inner_index, inner in enumerate(available_inners):
             if inner_index in assigned_inners:
                 continue
             sample_longitude, sample_latitude = inner[0]
             if not _point_in_ring(sample_longitude, sample_latitude, outer):
                 continue
-            polygon.append([[_round_coord(lon), _round_coord(lat)] for lon, lat in _close_ring(inner)])
+            polygon.append(build_ring(inner))
             assigned_inners.add(inner_index)
         polygons.append(polygon)
     if not polygons:
@@ -88,6 +121,10 @@ def _district_center(shape) -> tuple[float, float]:
     largest_outer = max(shape.outers, key=lambda ring: abs(_polygon_area(ring)))
     center_lon, center_lat = polygon_centroid(largest_outer)
     return _round_coord(center_lon), _round_coord(center_lat)
+
+
+def _serialize_bundle(bundle: dict[str, Any]) -> str:
+    return json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
 
 
 def _load_or_build_bundle() -> dict[str, Any]:
@@ -153,17 +190,30 @@ def _load_or_build_bundle() -> dict[str, Any]:
         "settlements": settlement_items,
     }
     MAP_BUNDLE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    MAP_BUNDLE_CACHE_PATH.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
+    MAP_BUNDLE_CACHE_PATH.write_text(_serialize_bundle(bundle), encoding="utf-8")
     return bundle
 
 
 def get_map_bundle(force: bool = False) -> dict[str, Any]:
-    global _MAP_BUNDLE_MEMORY_CACHE
+    global _MAP_BUNDLE_MEMORY_CACHE, _MAP_BUNDLE_JSON_MEMORY_CACHE
     if _MAP_BUNDLE_MEMORY_CACHE is not None and not force:
         return _MAP_BUNDLE_MEMORY_CACHE
     _MAP_BUNDLE_MEMORY_CACHE = _load_or_build_bundle()
+    _MAP_BUNDLE_JSON_MEMORY_CACHE = None
     _DISTRIBUTED_POINT_CACHE.clear()
     return _MAP_BUNDLE_MEMORY_CACHE
+
+
+def get_map_bundle_json(force: bool = False) -> str:
+    global _MAP_BUNDLE_JSON_MEMORY_CACHE
+    if _MAP_BUNDLE_JSON_MEMORY_CACHE is not None and not force:
+        return _MAP_BUNDLE_JSON_MEMORY_CACHE
+    bundle = get_map_bundle(force=force)
+    if MAP_BUNDLE_CACHE_PATH.exists() and not force:
+        _MAP_BUNDLE_JSON_MEMORY_CACHE = MAP_BUNDLE_CACHE_PATH.read_text(encoding="utf-8")
+    else:
+        _MAP_BUNDLE_JSON_MEMORY_CACHE = _serialize_bundle(bundle)
+    return _MAP_BUNDLE_JSON_MEMORY_CACHE
 
 
 def spread_geo_point(longitude: float, latitude: float, anchor_key: str, object_index: int) -> tuple[float, float]:
@@ -380,6 +430,327 @@ def _district_geometry_lookup(bundle: dict[str, object]) -> dict[str, dict[str, 
     return lookup
 
 
+def _normalize_settlement_hint_text(value: object) -> str:
+    normalized = str(value or "").strip().lower().replace("ё", "е")
+    return re.sub(r"[^a-zа-я0-9]+", " ", normalized).strip()
+
+
+def _tokenize_settlement_hint_text(value: object) -> list[str]:
+    normalized = _normalize_settlement_hint_text(value)
+    return [token for token in normalized.split(" ") if token]
+
+
+def _find_settlement_hint_in_text(bundle: dict[str, object], value: object) -> dict[str, object] | None:
+    query_tokens = _tokenize_settlement_hint_text(value)
+    settlements = list(bundle.get("settlements", []) or [])
+    if not query_tokens or not settlements:
+        return None
+
+    best_match: dict[str, object] | None = None
+    for settlement in settlements:
+        settlement_name = str(settlement.get("name", "")).strip()
+        settlement_tokens = _tokenize_settlement_hint_text(settlement_name)
+        settlement_key = normalize_lookup_key(settlement.get("normalized") or settlement_name)
+        if not settlement_name or not settlement_tokens or not settlement_key:
+            continue
+
+        min_window = max(1, len(settlement_tokens) - 1)
+        max_window = min(len(query_tokens), len(settlement_tokens) + 2)
+        for start in range(len(query_tokens)):
+            for window_length in range(min_window, max_window + 1):
+                end = start + window_length
+                if end > len(query_tokens):
+                    continue
+
+                raw_window_tokens = query_tokens[start:end]
+                cleaned_window_tokens = [
+                    token for token in raw_window_tokens if token not in _SETTLEMENT_HINT_PREFIXES
+                ]
+                if not cleaned_window_tokens:
+                    continue
+
+                candidate_key = "".join(cleaned_window_tokens)
+                exact_match = cleaned_window_tokens == settlement_tokens
+                ratio = 1.0 if exact_match else SequenceMatcher(None, candidate_key, settlement_key).ratio()
+                if not exact_match and ratio < _SETTLEMENT_HINT_FUZZY_THRESHOLD:
+                    continue
+
+                score = (
+                    (2.0 if exact_match else ratio)
+                    + (_SETTLEMENT_HINT_PLACE_PRIORITY.get(str(settlement.get("place", "")).lower(), 0) * 0.04)
+                    - abs(len(cleaned_window_tokens) - len(settlement_tokens)) * 0.02
+                    - start * 0.003
+                )
+                candidate = {
+                    "settlement": settlement,
+                    "start": start,
+                    "end": end,
+                    "score": score,
+                    "ratio": ratio,
+                }
+                if best_match is None or float(candidate["score"]) > float(best_match["score"]):
+                    best_match = candidate
+    return best_match
+
+
+def _strip_settlement_hint_from_text(value: object, match: dict[str, object] | None) -> str:
+    query_tokens = _tokenize_settlement_hint_text(value)
+    if not query_tokens or not match:
+        return " ".join(query_tokens)
+
+    start = int(match.get("start", -1))
+    end = int(match.get("end", -1))
+    if start < 0 or end <= start or end > len(query_tokens):
+        return " ".join(query_tokens)
+
+    remaining_tokens = query_tokens[:start] + query_tokens[end:]
+    return " ".join(remaining_tokens).strip()
+
+
+def _resolve_settlement_hint_terms(
+    bundle: dict[str, object],
+    locality: object,
+    approximate_address: object,
+) -> tuple[str, str, dict[str, object] | None]:
+    raw_locality = str(locality or "").strip()
+    raw_address = str(approximate_address or "").strip()
+    locality_match = _find_settlement_hint_in_text(bundle, raw_locality) if raw_locality else None
+    address_match = _find_settlement_hint_in_text(bundle, raw_address) if raw_address else None
+
+    resolved_locality = str(locality_match["settlement"].get("name", "")).strip() if locality_match else raw_locality
+    resolved_address = raw_address
+    derived_settlement = address_match["settlement"] if address_match else None
+
+    if address_match:
+        address_settlement_name = str(address_match["settlement"].get("name", "")).strip()
+        if not resolved_locality or normalize_lookup_key(resolved_locality) == normalize_lookup_key(address_settlement_name):
+            resolved_locality = resolved_locality or address_settlement_name
+            resolved_address = _strip_settlement_hint_from_text(raw_address, address_match)
+
+    return resolved_locality, resolved_address, derived_settlement
+
+
+def _geometry_for_point(
+    geometry_lookup: dict[str, dict[str, object]],
+    longitude: float,
+    latitude: float,
+) -> dict[str, object] | None:
+    for geometry in geometry_lookup.values():
+        if geometry and _point_in_geometry(longitude, latitude, geometry):
+            return geometry
+    return None
+
+
+def _settlement_match_score(query: object, candidate: object) -> float:
+    normalized_query = normalize_lookup_key(query)
+    normalized_candidate = normalize_lookup_key(candidate)
+    if not normalized_query or not normalized_candidate:
+        return 0.0
+    if normalized_query == normalized_candidate:
+        return 4.0
+    if normalized_candidate in normalized_query:
+        return 3.0 + (len(normalized_candidate) / max(1, len(normalized_query)))
+    if normalized_query in normalized_candidate:
+        return 2.0 + (len(normalized_query) / max(1, len(normalized_candidate)))
+    query_tokens = {token for token in normalized_query.split() if token}
+    candidate_tokens = {token for token in normalized_candidate.split() if token}
+    if not query_tokens or not candidate_tokens:
+        return 0.0
+    overlap = len(query_tokens & candidate_tokens) / max(1, len(candidate_tokens))
+    prefix_hits = sum(
+        1
+        for candidate_token in candidate_tokens
+        for query_token in query_tokens
+        if candidate_token.startswith(query_token) or query_token.startswith(candidate_token)
+    )
+    prefix_bonus = min(prefix_hits, 3) * 0.22
+    return overlap + prefix_bonus
+
+
+def _find_best_settlement(
+    bundle: dict[str, object],
+    district_geometry: dict[str, object] | None,
+    locality: object,
+    approximate_address: object,
+) -> dict[str, object] | None:
+    settlements = list(bundle.get("settlements", []) or [])
+    if not settlements:
+        return None
+
+    queries = [
+        str(locality or "").strip(),
+        " ".join(part for part in [str(locality or "").strip(), str(approximate_address or "").strip()] if part),
+        str(approximate_address or "").strip(),
+    ]
+    queries = [query for index, query in enumerate(queries) if query and query not in queries[:index]]
+    if not queries:
+        return None
+
+    best_match: dict[str, object] | None = None
+    best_score = 0.0
+    for settlement in settlements:
+        settlement_longitude = float(settlement.get("longitude") or 0.0)
+        settlement_latitude = float(settlement.get("latitude") or 0.0)
+        if district_geometry and not _point_in_geometry(settlement_longitude, settlement_latitude, district_geometry):
+            continue
+        score = max(_settlement_match_score(query, settlement.get("name", "")) for query in queries)
+        if score > best_score:
+            best_score = score
+            best_match = settlement
+    return best_match if best_score >= 0.78 else None
+
+
+def _approximate_offset_geo_point(
+    longitude: float,
+    latitude: float,
+    seed_key: str,
+    *,
+    geometry: dict[str, object] | None = None,
+    min_radius: float = 0.0,
+    max_radius: float = 0.0,
+) -> tuple[float, float]:
+    if max_radius <= 0 or max_radius <= min_radius:
+        rounded_longitude = _round_coord(longitude)
+        rounded_latitude = _round_coord(latitude)
+        if geometry is None or _point_in_geometry(rounded_longitude, rounded_latitude, geometry):
+            return rounded_longitude, rounded_latitude
+
+    seed = stable_text_seed(seed_key) or 1
+    base_angle = _seeded_ratio(seed + 17) * math.tau
+    base_radius = min_radius + (_seeded_ratio(seed + 97) * max(0.0, max_radius - min_radius))
+
+    for attempt in range(8):
+        angle = base_angle + (attempt * math.radians(47 + (seed % 19)))
+        radius = base_radius * (0.78 ** attempt)
+        dx = math.cos(angle) * radius
+        dy = math.sin(angle) * radius
+        latitude_offset = dy / 111320.0
+        longitude_offset = dx / max(1e-9, 111320.0 * math.cos(math.radians(latitude)))
+        candidate_longitude = _round_coord(longitude + longitude_offset)
+        candidate_latitude = _round_coord(latitude + latitude_offset)
+        if geometry is None or _point_in_geometry(candidate_longitude, candidate_latitude, geometry):
+            return candidate_longitude, candidate_latitude
+
+    rounded_longitude = _round_coord(longitude)
+    rounded_latitude = _round_coord(latitude)
+    return rounded_longitude, rounded_latitude
+
+
+def resolve_approximate_object_position(
+    item: dict[str, object],
+    *,
+    bundle: dict[str, object] | None = None,
+    district_geometry_lookup: dict[str, dict[str, object]] | None = None,
+    district_lookup: dict[str, tuple[float, float]] | None = None,
+) -> dict[str, object] | None:
+    active_bundle = bundle or get_map_bundle()
+    geometry_lookup = district_geometry_lookup or _district_geometry_lookup(active_bundle)
+    center_lookup = district_lookup or {
+        normalize_lookup_key(name): (float(values["longitude"]), float(values["latitude"]))
+        for name, values in active_bundle.get("district_centers", {}).items()
+    }
+
+    district = str(item.get("district", "")).strip()
+    locality = str(item.get("locality", "")).strip()
+    approximate_address = str(item.get("approximate_address", "")).strip()
+    resolved_locality, resolved_approximate_address, derived_settlement = _resolve_settlement_hint_terms(
+        active_bundle,
+        locality,
+        approximate_address,
+    )
+    district_key = normalize_lookup_key(district)
+    district_geometry = geometry_lookup.get(district_key)
+    district_center = center_lookup.get(district_key)
+    anchor_geometry = district_geometry
+
+    settlement = _find_best_settlement(
+        active_bundle,
+        district_geometry,
+        resolved_locality,
+        resolved_approximate_address,
+    )
+    if not settlement and resolved_locality:
+        fallback_settlement = _find_best_settlement(
+            active_bundle,
+            None,
+            resolved_locality,
+            resolved_approximate_address,
+        )
+        if fallback_settlement:
+            settlement = fallback_settlement
+            settlement_longitude = float(settlement.get("longitude") or 0.0)
+            settlement_latitude = float(settlement.get("latitude") or 0.0)
+            anchor_geometry = _geometry_for_point(geometry_lookup, settlement_longitude, settlement_latitude)
+    elif not settlement and locality and derived_settlement:
+        settlement = derived_settlement
+        settlement_longitude = float(settlement.get("longitude") or 0.0)
+        settlement_latitude = float(settlement.get("latitude") or 0.0)
+        anchor_geometry = _geometry_for_point(geometry_lookup, settlement_longitude, settlement_latitude)
+
+    if settlement:
+        anchor_longitude = float(settlement["longitude"])
+        anchor_latitude = float(settlement["latitude"])
+        source = "settlement"
+        reference_name = str(settlement.get("name", "")).strip()
+    elif district_center:
+        anchor_longitude, anchor_latitude = district_center
+        source = "district"
+        reference_name = district
+    else:
+        return None
+
+    seed_key = "|".join(
+        part
+        for part in [
+            district_key,
+            normalize_lookup_key(resolved_locality),
+            normalize_lookup_key(resolved_approximate_address),
+            normalize_lookup_key(item.get("name", "")),
+            normalize_lookup_key(item.get("category", "")),
+            str(item.get("db_id", "")).strip(),
+        ]
+        if part
+    )
+
+    if approximate_address:
+        longitude, latitude = _approximate_offset_geo_point(
+            anchor_longitude,
+            anchor_latitude,
+            seed_key or f"{district_key}|{reference_name}",
+            geometry=anchor_geometry,
+            min_radius=120.0,
+            max_radius=820.0 if source == "district" else 540.0,
+        )
+        mode = "approximate_address"
+    elif source == "settlement":
+        longitude, latitude = _approximate_offset_geo_point(
+            anchor_longitude,
+            anchor_latitude,
+            seed_key or reference_name,
+            geometry=anchor_geometry,
+            min_radius=0.0,
+            max_radius=180.0,
+        )
+        mode = "locality_area"
+    else:
+        longitude, latitude = _approximate_offset_geo_point(
+            anchor_longitude,
+            anchor_latitude,
+            seed_key or district_key,
+            geometry=district_geometry,
+            min_radius=140.0,
+            max_radius=920.0,
+        )
+        mode = "district_area"
+
+    return {
+        "longitude": longitude,
+        "latitude": latitude,
+        "coordinate_source": mode,
+        "reference_name": reference_name,
+    }
+
+
 def _spread_points_in_geometry(
     geometry: dict[str, object],
     anchor_key: str,
@@ -472,6 +843,20 @@ def resolve_object_coordinates(items: list[dict[str, object]]) -> list[dict[str,
         ):
             resolved["longitude"] = _round_coord(stored_longitude)
             resolved["latitude"] = _round_coord(stored_latitude)
+            enriched[item_index] = resolved
+            continue
+
+        approximate_position = resolve_approximate_object_position(
+            resolved,
+            bundle=bundle,
+            district_geometry_lookup=district_geometry_lookup,
+            district_lookup=district_lookup,
+        )
+        if approximate_position:
+            resolved["longitude"] = approximate_position["longitude"]
+            resolved["latitude"] = approximate_position["latitude"]
+            resolved["coordinate_source"] = approximate_position["coordinate_source"]
+            resolved["reference_name"] = approximate_position["reference_name"]
             enriched[item_index] = resolved
             continue
 

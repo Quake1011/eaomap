@@ -1,20 +1,31 @@
-import OlMap from "https://esm.sh/ol@10.6.1/Map.js";
-import View from "https://esm.sh/ol@10.6.1/View.js";
-import Overlay from "https://esm.sh/ol@10.6.1/Overlay.js";
-import GeoJSON from "https://esm.sh/ol@10.6.1/format/GeoJSON.js";
-import TileLayer from "https://esm.sh/ol@10.6.1/layer/Tile.js";
-import VectorLayer from "https://esm.sh/ol@10.6.1/layer/Vector.js";
-import OSM from "https://esm.sh/ol@10.6.1/source/OSM.js";
-import VectorSource from "https://esm.sh/ol@10.6.1/source/Vector.js";
-import { defaults as defaultControls } from "https://esm.sh/ol@10.6.1/control/defaults.js";
-import { Fill, Stroke, Style, Text } from "https://esm.sh/ol@10.6.1/style.js";
-import { fromLonLat, toLonLat, transformExtent } from "https://esm.sh/ol@10.6.1/proj.js";
 import {
   fetchMapBundle,
   fetchObjectDetail,
   fetchObjectSummaries,
   submitObjectFeedback,
 } from "./api.js";
+
+const ol = globalThis.ol;
+
+if (!ol) {
+  throw new Error("OpenLayers bundle is not available.");
+}
+
+const defaultControls =
+  typeof ol.control?.defaults === "function"
+    ? ol.control.defaults
+    : ol.control?.defaults?.defaults;
+
+const {
+  Map: OlMap,
+  View,
+  Overlay,
+  format: { GeoJSON },
+  layer: { Tile: TileLayer, Vector: VectorLayer },
+  proj: { fromLonLat, toLonLat, transformExtent },
+  source: { OSM, Vector: VectorSource },
+  style: { Fill, Stroke, Style, Text },
+} = ol;
 
 const DEFAULT_CATEGORY_PALETTES = {
   Образование: { accent: "#2d63c8", soft: "#e8f0ff", text: "#1f4ca8" },
@@ -82,6 +93,92 @@ const MASK_LAYER_STYLE = new Style({
 const NORMALIZED_TEXT_CACHE = new globalThis.Map();
 const NGRAM_CACHE = new globalThis.Map();
 
+const APP_LOADING_MESSAGES = [
+  "Собираем карту районов",
+  "Поднимаем слой объектов",
+  "Сверяем адреса и координаты",
+  "Готовим легенду и фильтры",
+  "Раскладываем карточки по районам",
+  "Почти открываем интерфейс",
+];
+
+const APP_LOADING_STEPS = [
+  { id: "bundle", label: "Запрашиваем карту и геометрию районов" },
+  { id: "map", label: "Поднимаем базовую карту и слои" },
+  { id: "objects", label: "Загружаем объекты и сводные данные" },
+  { id: "ui", label: "Собираем фильтры и начальный экран" },
+];
+
+const APP_LOADING_PALETTES = [
+  {
+    primary: "#175f86",
+    secondary: "#da8d37",
+    primarySoft: "rgba(23, 95, 134, 0.16)",
+    secondarySoft: "rgba(218, 141, 55, 0.18)",
+    grid: "rgba(23, 95, 134, 0.12)",
+    beam: "rgba(23, 95, 134, 0.22)",
+    surface: "rgba(243, 247, 250, 0.94)",
+    surfaceStrong: "rgba(255, 255, 255, 0.98)",
+    panelGlow: "rgba(23, 95, 134, 0.12)",
+  },
+  {
+    primary: "#186964",
+    secondary: "#cb6848",
+    primarySoft: "rgba(24, 105, 100, 0.16)",
+    secondarySoft: "rgba(203, 104, 72, 0.18)",
+    grid: "rgba(24, 105, 100, 0.12)",
+    beam: "rgba(24, 105, 100, 0.22)",
+    surface: "rgba(241, 248, 246, 0.94)",
+    surfaceStrong: "rgba(255, 255, 255, 0.98)",
+    panelGlow: "rgba(24, 105, 100, 0.12)",
+  },
+  {
+    primary: "#375ab9",
+    secondary: "#d89634",
+    primarySoft: "rgba(55, 90, 185, 0.16)",
+    secondarySoft: "rgba(216, 150, 52, 0.18)",
+    grid: "rgba(55, 90, 185, 0.12)",
+    beam: "rgba(55, 90, 185, 0.2)",
+    surface: "rgba(242, 245, 252, 0.94)",
+    surfaceStrong: "rgba(255, 255, 255, 0.98)",
+    panelGlow: "rgba(55, 90, 185, 0.12)",
+  },
+  {
+    primary: "#8c527f",
+    secondary: "#2f7e8c",
+    primarySoft: "rgba(140, 82, 127, 0.16)",
+    secondarySoft: "rgba(47, 126, 140, 0.18)",
+    grid: "rgba(140, 82, 127, 0.12)",
+    beam: "rgba(140, 82, 127, 0.2)",
+    surface: "rgba(249, 243, 248, 0.94)",
+    surfaceStrong: "rgba(255, 255, 255, 0.98)",
+    panelGlow: "rgba(140, 82, 127, 0.12)",
+  },
+  {
+    primary: "#976228",
+    secondary: "#2a6f9d",
+    primarySoft: "rgba(151, 98, 40, 0.16)",
+    secondarySoft: "rgba(42, 111, 157, 0.18)",
+    grid: "rgba(151, 98, 40, 0.12)",
+    beam: "rgba(151, 98, 40, 0.2)",
+    surface: "rgba(251, 246, 240, 0.94)",
+    surfaceStrong: "rgba(255, 255, 255, 0.98)",
+    panelGlow: "rgba(151, 98, 40, 0.12)",
+  },
+];
+
+const APP_LOADING_CYCLE_MS = 2200;
+const COMPACT_DISTRICT_CHARTS = new Set(["городской округ Биробиджан"]);
+
+const appLoadingState = {
+  timeline: null,
+  phraseIndex: 0,
+  paletteIndex: 0,
+  stepId: APP_LOADING_STEPS[0].id,
+  detail: "",
+  active: false,
+};
+
 const state = {
   objects: [],
   objectsVersion: 0,
@@ -112,6 +209,9 @@ const state = {
   filterInputTimer: 0,
   modalObjectId: null,
   modalPhotoIndex: 0,
+  modalLightboxOpen: false,
+  modalLightboxScrollFrame: 0,
+  modalLightboxWheelTick: 0,
   feedbackBusy: false,
   homeExtent: null,
   homeCenter: null,
@@ -123,6 +223,25 @@ const state = {
 };
 
 const refs = {
+  appLoadingOverlay: document.getElementById("app-loading-overlay"),
+  appLoadingVisual: document.getElementById("app-loading-visual"),
+  appLoadingBeam: document.getElementById("app-loading-beam"),
+  appLoadingRingOuter: document.getElementById("app-loading-ring-outer"),
+  appLoadingRingMid: document.getElementById("app-loading-ring-mid"),
+  appLoadingRingInner: document.getElementById("app-loading-ring-inner"),
+  appLoadingOrbit: document.getElementById("app-loading-orbit"),
+  appLoadingCore: document.getElementById("app-loading-core"),
+  appLoadingNodeA: document.getElementById("app-loading-node-a"),
+  appLoadingNodeB: document.getElementById("app-loading-node-b"),
+  appLoadingNodeC: document.getElementById("app-loading-node-c"),
+  appLoadingTitle: document.getElementById("app-loading-title"),
+  appLoadingCopy: document.getElementById("app-loading-copy"),
+  appLoadingHint: document.getElementById("app-loading-hint"),
+  appLoadingProgressLabel: document.getElementById("app-loading-progress-label"),
+  appLoadingProgressStage: document.getElementById("app-loading-progress-stage"),
+  appLoadingProgressPercent: document.getElementById("app-loading-progress-percent"),
+  appLoadingProgressBar: document.getElementById("app-loading-progress-bar"),
+  appLoadingSteps: document.getElementById("app-loading-steps"),
   mapContainer: document.getElementById("map-container"),
   mapState: document.getElementById("map-state"),
   mapResetButton: document.getElementById("map-reset-button"),
@@ -147,6 +266,12 @@ const refs = {
   modal: document.getElementById("object-modal"),
   modalClose: document.getElementById("modal-close"),
   modalContent: document.getElementById("object-modal-content"),
+  modalLightbox: document.getElementById("modal-lightbox"),
+  modalLightboxClose: document.getElementById("modal-lightbox-close"),
+  modalLightboxTrack: document.getElementById("modal-lightbox-track"),
+  modalLightboxCounter: document.getElementById("modal-lightbox-counter"),
+  modalLightboxPrev: document.getElementById("modal-lightbox-prev"),
+  modalLightboxNext: document.getElementById("modal-lightbox-next"),
 };
 
 function getObjectId(item) {
@@ -159,6 +284,11 @@ function getObjectById(objectId) {
 
 function getActiveObject() {
   return state.activeObjectId ? getObjectById(state.activeObjectId) : null;
+}
+
+function getActiveModalDetail() {
+  const objectId = Number(state.modalObjectId || 0);
+  return objectId ? state.detailCache.get(objectId) || null : null;
 }
 
 function getObjectPosition(item) {
@@ -381,6 +511,7 @@ function getObjectSearchValues(item) {
     item.name,
     item.locality,
     item.district,
+    item.approximate_address,
     item.category,
     item.status,
     item.year,
@@ -500,6 +631,406 @@ function setMapState(message) {
   refs.mapState.textContent = message;
 }
 
+function getAppLoadingStepIndex(stepId) {
+  const index = APP_LOADING_STEPS.findIndex((step) => step.id === stepId);
+  return index >= 0 ? index : 0;
+}
+
+function renderAppLoadingProgress(stepId = appLoadingState.stepId, isError = false) {
+  const currentIndex = getAppLoadingStepIndex(stepId);
+  const currentStep = APP_LOADING_STEPS[currentIndex];
+  const totalSteps = APP_LOADING_STEPS.length;
+  const percent = Math.round(((currentIndex + 1) / totalSteps) * 100);
+
+  if (refs.appLoadingProgressLabel) {
+    refs.appLoadingProgressLabel.textContent = isError
+      ? `Сбой на этапе ${currentIndex + 1} из ${totalSteps}`
+      : `Этап ${currentIndex + 1} из ${totalSteps}`;
+  }
+  if (refs.appLoadingProgressStage) {
+    refs.appLoadingProgressStage.textContent = currentStep.label;
+  }
+  if (refs.appLoadingProgressPercent) {
+    refs.appLoadingProgressPercent.textContent = `${percent}%`;
+  }
+  if (refs.appLoadingProgressBar) {
+    refs.appLoadingProgressBar.style.width = `${percent}%`;
+  }
+  if (!refs.appLoadingSteps) {
+    return;
+  }
+
+  refs.appLoadingSteps.innerHTML = "";
+  APP_LOADING_STEPS.forEach((step, index) => {
+    const item = createElement("div", "app-loading-step");
+    if (index < currentIndex) {
+      item.classList.add("is-done");
+    } else if (index === currentIndex) {
+      item.classList.add(isError ? "is-error" : "is-active");
+    }
+
+    const badge = createElement("div", "app-loading-step-index", index < currentIndex ? "✓" : String(index + 1));
+    const text = createElement("div", "app-loading-step-text", step.label);
+    item.append(badge, text);
+    refs.appLoadingSteps.appendChild(item);
+  });
+  animateAppLoadingProgressUi();
+}
+
+function animateAppLoadingProgressUi() {
+  const headerTargets = [
+    refs.appLoadingProgressLabel,
+    refs.appLoadingProgressStage,
+    refs.appLoadingProgressPercent,
+  ].filter(Boolean);
+  if (headerTargets.length) {
+    anime.remove(headerTargets);
+    anime({
+      targets: headerTargets,
+      opacity: [0.38, 1],
+      translateY: [6, 0],
+      duration: 280,
+      easing: "easeOutQuad",
+      delay: anime.stagger(45),
+    });
+  }
+  if (refs.appLoadingProgressBar) {
+    anime.remove(refs.appLoadingProgressBar);
+    anime({
+      targets: refs.appLoadingProgressBar,
+      opacity: [0.62, 1],
+      duration: 260,
+      easing: "easeOutQuad",
+    });
+  }
+  if (refs.appLoadingSteps?.children?.length) {
+    const stepTargets = Array.from(refs.appLoadingSteps.children);
+    anime.remove(stepTargets);
+    anime({
+      targets: stepTargets,
+      opacity: [0.42, 1],
+      translateY: [8, 0],
+      duration: 320,
+      delay: anime.stagger(40),
+      easing: "easeOutQuad",
+    });
+  }
+}
+
+function applyAppLoadingPalette(index) {
+  if (!refs.appLoadingOverlay) {
+    return;
+  }
+  const palette = APP_LOADING_PALETTES[index % APP_LOADING_PALETTES.length];
+  refs.appLoadingOverlay.style.setProperty("--loading-primary", palette.primary);
+  refs.appLoadingOverlay.style.setProperty("--loading-secondary", palette.secondary);
+  refs.appLoadingOverlay.style.setProperty("--loading-primary-soft", palette.primarySoft);
+  refs.appLoadingOverlay.style.setProperty("--loading-secondary-soft", palette.secondarySoft);
+  refs.appLoadingOverlay.style.setProperty("--loading-grid", palette.grid);
+  refs.appLoadingOverlay.style.setProperty("--loading-beam", palette.beam);
+  refs.appLoadingOverlay.style.setProperty("--loading-surface", palette.surface);
+  refs.appLoadingOverlay.style.setProperty("--loading-surface-strong", palette.surfaceStrong);
+  refs.appLoadingOverlay.style.setProperty("--loading-panel-glow", palette.panelGlow);
+}
+
+function syncAppLoadingText({ title, detail }) {
+  if (refs.appLoadingTitle && title) {
+    refs.appLoadingTitle.textContent = title;
+  }
+  if (refs.appLoadingCopy) {
+    refs.appLoadingCopy.textContent = detail || "";
+  }
+  if (refs.appLoadingHint) {
+    refs.appLoadingHint.textContent = APP_LOADING_MESSAGES[appLoadingState.phraseIndex];
+  }
+}
+
+function animateAppLoadingHint() {
+  if (!refs.appLoadingHint) {
+    return;
+  }
+  anime.remove(refs.appLoadingHint);
+  anime({
+    targets: refs.appLoadingHint,
+    opacity: [0.45, 1],
+    translateY: [8, 0],
+    duration: 320,
+    easing: "easeOutQuad",
+  });
+}
+
+function advanceAppLoadingPresentation() {
+  appLoadingState.phraseIndex = (appLoadingState.phraseIndex + 1) % APP_LOADING_MESSAGES.length;
+  appLoadingState.paletteIndex = (appLoadingState.paletteIndex + 1) % APP_LOADING_PALETTES.length;
+  applyAppLoadingPalette(appLoadingState.paletteIndex);
+  syncAppLoadingText({
+    detail: appLoadingState.detail,
+  });
+  animateAppLoadingHint();
+}
+
+function resetAppLoadingVisualState() {
+  const targets = [
+    refs.appLoadingVisual,
+    refs.appLoadingBeam,
+    refs.appLoadingRingOuter,
+    refs.appLoadingRingMid,
+    refs.appLoadingRingInner,
+    refs.appLoadingOrbit,
+    refs.appLoadingCore,
+    refs.appLoadingNodeA,
+    refs.appLoadingNodeB,
+    refs.appLoadingNodeC,
+    refs.appLoadingHint,
+  ].filter(Boolean);
+  anime.remove(targets);
+  gsap.killTweensOf(targets);
+  gsap.set(targets, { clearProps: "all" });
+}
+
+function stopAppLoadingAnimation() {
+  if (appLoadingState.timeline) {
+    appLoadingState.timeline.kill();
+    appLoadingState.timeline = null;
+  }
+  appLoadingState.active = false;
+  resetAppLoadingVisualState();
+}
+
+function waitForInitialMapRender(timeoutMs = 1800) {
+  if (!state.map?.on || !state.map?.un) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      state.map?.un("rendercomplete", onRenderComplete);
+      resolve();
+    };
+    const onRenderComplete = () => finish();
+    const timer = window.setTimeout(finish, timeoutMs);
+    state.map.on("rendercomplete", onRenderComplete);
+    requestAnimationFrame(() => {
+      state.map?.updateSize();
+      state.map?.render();
+    });
+  });
+}
+
+function startAppLoadingAnimation() {
+  if (
+    !refs.appLoadingBeam
+    || !refs.appLoadingRingOuter
+    || !refs.appLoadingRingMid
+    || !refs.appLoadingRingInner
+    || !refs.appLoadingOrbit
+    || !refs.appLoadingCore
+    || !refs.appLoadingNodeA
+    || !refs.appLoadingNodeB
+    || !refs.appLoadingNodeC
+    || appLoadingState.timeline
+  ) {
+    return;
+  }
+
+  const cycleSeconds = APP_LOADING_CYCLE_MS / 1000;
+  resetAppLoadingVisualState();
+  gsap.set(
+    [
+      refs.appLoadingBeam,
+      refs.appLoadingRingOuter,
+      refs.appLoadingRingMid,
+      refs.appLoadingRingInner,
+      refs.appLoadingOrbit,
+      refs.appLoadingCore,
+      refs.appLoadingNodeA,
+      refs.appLoadingNodeB,
+      refs.appLoadingNodeC,
+    ],
+    { transformOrigin: "50% 50%" },
+  );
+
+  appLoadingState.timeline = gsap.timeline({
+    repeat: -1,
+    defaults: { ease: "sine.inOut" },
+    onRepeat: () => {
+      if (appLoadingState.active) {
+        advanceAppLoadingPresentation();
+      }
+    },
+  });
+
+  appLoadingState.timeline
+    .fromTo(
+      refs.appLoadingBeam,
+      { y: -58, scaleX: 0.78, scaleY: 0.88, opacity: 0.08 },
+      {
+        y: 58,
+        scaleX: 1.12,
+        scaleY: 1.04,
+        opacity: 0.76,
+        duration: cycleSeconds / 2,
+        repeat: 1,
+        yoyo: true,
+      },
+      0,
+    )
+    .fromTo(
+      refs.appLoadingRingOuter,
+      { scale: 0.84, opacity: 0.24 },
+      {
+        scale: 1.1,
+        opacity: 0.05,
+        duration: cycleSeconds,
+      },
+      0,
+    )
+    .fromTo(
+      refs.appLoadingRingMid,
+      { scale: 0.92, opacity: 0.34 },
+      {
+        scale: 1.05,
+        opacity: 0.86,
+        duration: cycleSeconds / 2,
+        repeat: 1,
+        yoyo: true,
+      },
+      0,
+    )
+    .fromTo(
+      refs.appLoadingRingInner,
+      { scale: 0.94, opacity: 0.42 },
+      {
+        scale: 1.14,
+        opacity: 1,
+        duration: cycleSeconds / 2,
+        repeat: 1,
+        yoyo: true,
+      },
+      0,
+    )
+    .fromTo(
+      refs.appLoadingCore,
+      { scale: 0.92, rotate: -8, y: 0 },
+      {
+        scale: 1.08,
+        rotate: 12,
+        y: -6,
+        duration: cycleSeconds / 2,
+        repeat: 1,
+        yoyo: true,
+      },
+      0,
+    )
+    .fromTo(
+      refs.appLoadingOrbit,
+      { rotate: 0 },
+      {
+        rotate: 360,
+        duration: cycleSeconds,
+        ease: "none",
+      },
+      0,
+    )
+    .fromTo(
+      [refs.appLoadingNodeA, refs.appLoadingNodeB, refs.appLoadingNodeC],
+      { scale: 1, opacity: 0.58, y: 0 },
+      {
+        scale: 1.44,
+        opacity: 1,
+        y: -4,
+        duration: 0.72,
+        ease: "back.out(1.9)",
+        stagger: 0.16,
+        repeat: 1,
+        yoyo: true,
+      },
+      0.12,
+    )
+    .fromTo(
+      refs.appLoadingVisual,
+      { rotateX: 0, rotateY: 0 },
+      {
+        rotateX: 2,
+        rotateY: -3,
+        duration: cycleSeconds / 2,
+        repeat: 1,
+        yoyo: true,
+      },
+      0,
+    );
+}
+
+function ensureAppLoadingAnimation() {
+  if (appLoadingState.active) {
+    return;
+  }
+  appLoadingState.active = true;
+  startAppLoadingAnimation();
+}
+
+function setAppLoadingState(title, detail = "", isError = false, stepId = appLoadingState.stepId) {
+  appLoadingState.stepId = stepId || APP_LOADING_STEPS[0].id;
+  appLoadingState.detail = detail || "";
+  if (globalThis.EAOLoadingScreen?.setState) {
+    globalThis.EAOLoadingScreen.setState({
+      title,
+      detail,
+      isError,
+      stepId: appLoadingState.stepId,
+    });
+    return;
+  }
+  if (!refs.appLoadingOverlay) {
+    return;
+  }
+  refs.appLoadingOverlay.classList.remove("is-hidden");
+  refs.appLoadingOverlay.classList.toggle("is-error", Boolean(isError));
+  if (refs.appLoadingTitle) {
+    refs.appLoadingTitle.textContent = isError
+      ? title || detail || "Не удалось загрузить карту"
+      : title || detail || "Загружаем карту";
+  }
+}
+
+function hideAppLoadingState() {
+  if (globalThis.EAOLoadingScreen?.hide) {
+    globalThis.EAOLoadingScreen.hide();
+    return;
+  }
+  if (!refs.appLoadingOverlay) {
+    return;
+  }
+  refs.appLoadingOverlay.classList.remove("is-error");
+  refs.appLoadingOverlay.classList.add("is-hidden");
+}
+
+function bootAppLoadingLoop() {
+  if (globalThis.EAOLoadingScreen?.boot) {
+    globalThis.EAOLoadingScreen.boot();
+    return;
+  }
+  refs.appLoadingOverlay?.classList.remove("is-hidden");
+}
+
+function waitForBrowserPaint(frames = 2) {
+  return new Promise((resolve) => {
+    const step = (remaining) => {
+      if (remaining <= 0) {
+        resolve();
+        return;
+      }
+      requestAnimationFrame(() => step(remaining - 1));
+    };
+    step(Math.max(1, Number(frames) || 1));
+  });
+}
+
 function getDistrictFeature(name) {
   if (!state.districtLayer) {
     return null;
@@ -540,17 +1071,24 @@ function getDistrictAnchorCoordinate(feature) {
 }
 
 function getDistrictNameAtPixel(pixel) {
-  const districtHits = [];
-  state.map.forEachFeatureAtPixel(
-    pixel,
-    (feature, layer) => {
-      if (layer === state.districtLayer) {
-        districtHits.push(feature);
-      }
-      return false;
-    },
-    { hitTolerance: 4 },
-  );
+  if (!state.map || !state.districtLayer) {
+    return "";
+  }
+  const coordinate = state.map.getCoordinateFromPixel(pixel);
+  if (!coordinate) {
+    return "";
+  }
+  const districtHits = state.districtLayer
+    .getSource()
+    .getFeatures()
+    .filter((feature) => {
+      const geometry = feature?.getGeometry?.();
+      return Boolean(
+        geometry
+        && typeof geometry.intersectsCoordinate === "function"
+        && geometry.intersectsCoordinate(coordinate),
+      );
+    });
   if (!districtHits.length) {
     return "";
   }
@@ -915,6 +1453,7 @@ function buildObjectCardFragment(item) {
     media.appendChild(image);
   } else {
     media.style.background = `linear-gradient(135deg, ${palette.soft} 0%, #eef3f8 100%)`;
+    media.appendChild(createElement("div", "object-card-media-placeholder", item.locality || item.category || "Объект"));
   }
   return cardFragment;
 }
@@ -1097,10 +1636,11 @@ function buildDistrictCounts(items) {
   return countsByDistrict;
 }
 
-function buildChartElement(counts) {
+function buildChartElement(counts, district) {
   const entries = getLegendModeEntries();
   const total = Object.values(counts).reduce((sum, value) => sum + Number(value || 0), 0);
-  const element = createElement("div", "osm-chart-marker");
+  const compact = COMPACT_DISTRICT_CHARTS.has(String(district || "").trim());
+  const element = createElement("div", `osm-chart-marker${compact ? "" : " is-large"}`);
   element.setAttribute("aria-hidden", "true");
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "osm-chart-svg");
@@ -1132,8 +1672,12 @@ function buildChartElement(counts) {
   svg.appendChild(core);
   const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
   text.setAttribute("x", "0");
-  text.setAttribute("y", "3");
+  text.setAttribute("y", "0");
+  text.setAttribute("dy", "0.02em");
+  text.setAttribute("text-anchor", "middle");
+  text.setAttribute("dominant-baseline", "central");
   text.setAttribute("class", "osm-chart-total");
+  text.style.fontSize = total >= 100 ? "12px" : "14px";
   text.textContent = String(total);
   svg.appendChild(text);
   element.appendChild(svg);
@@ -1167,7 +1711,7 @@ function renderDistrictCharts(items = getVisibleCollections().charts) {
     }
     const layout = getDistrictLayout(district);
     const overlay = new Overlay({
-      element: buildChartElement(counts),
+      element: buildChartElement(counts, district),
       position: anchor,
       positioning: "center-center",
       stopEvent: false,
@@ -1382,6 +1926,7 @@ function buildVoteButton(kind, count, active, disabled) {
   const button = createElement("button", `vote-button ${kind}${active ? " is-active" : ""}`);
   button.type = "button";
   button.disabled = disabled;
+  button.setAttribute("aria-label", kind === "like" ? "Поставить лайк объекту" : "Поставить дизлайк объекту");
   const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   icon.setAttribute("viewBox", "0 0 24 24");
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -1393,8 +1938,9 @@ function buildVoteButton(kind, count, active, disabled) {
       : "M8 15l3 5c.4.7 1.6.4 1.6-.6V16h4.1c1.2 0 2-.9 1.8-2l-.9-5.4c-.2-.9-1-1.6-1.9-1.6H8v8zm-5 0h3V7H3v8z",
   );
   icon.appendChild(path);
-  const bubble = createElement("span", "", String(count));
-  button.append(icon, bubble);
+  const label = createElement("span", "vote-button-label", kind === "like" ? "Поддерживают" : "Не поддерживают");
+  const bubble = createElement("span", "vote-button-count", String(count));
+  button.append(icon, label, bubble);
   return button;
 }
 
@@ -1421,6 +1967,137 @@ function buildSliderButton(direction, disabled, onClick) {
 
 function getDetailPhotos(detail) {
   return Array.isArray(detail?.photos) && detail.photos.length ? detail.photos : [{}];
+}
+
+function buildLightboxNavButton(direction, onClick) {
+  const button = createElement("button", `modal-lightbox-nav is-${direction}`);
+  button.type = "button";
+  button.setAttribute("aria-label", direction === "prev" ? "Предыдущее фото" : "Следующее фото");
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 20 20");
+  icon.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "2.2");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("d", direction === "prev" ? "M11.75 4.75 6.5 10l5.25 5.25" : "M8.25 4.75 13.5 10l-5.25 5.25");
+  icon.appendChild(path);
+  button.appendChild(icon);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function syncModalFrameState(frame, photo) {
+  if (!frame) {
+    return;
+  }
+  const zoomable = Boolean(photo?.src);
+  frame.classList.toggle("is-zoomable", zoomable);
+  if (!zoomable) {
+    frame.removeAttribute("role");
+    frame.removeAttribute("tabindex");
+    frame.removeAttribute("aria-label");
+    return;
+  }
+  frame.setAttribute("role", "button");
+  frame.setAttribute("tabindex", "0");
+  frame.setAttribute("aria-label", `Открыть фото ${state.modalPhotoIndex + 1} на весь экран`);
+}
+
+function buildLightboxSlide(detail, photo, index) {
+  const slide = createElement("article", "modal-lightbox-slide");
+  slide.dataset.photoIndex = String(index);
+  const frame = createElement("div", "modal-lightbox-frame");
+  frame.classList.toggle("is-empty", !photo?.src);
+  frame.appendChild(makePhotoElement(photo, detail.name));
+  const meta = createElement("div", "modal-lightbox-meta");
+  meta.appendChild(createElement("div", "modal-lightbox-caption", photo.caption || detail.locality || detail.name));
+  meta.appendChild(
+    createElement("div", "modal-lightbox-updated", photo.updated_at ? `Обновлено: ${photo.updated_at}` : "Дата не указана"),
+  );
+  slide.append(frame, meta);
+  return slide;
+}
+
+function syncModalLightboxPosition(behavior = "smooth") {
+  const activeSlide = refs.modalLightboxTrack?.querySelector(`[data-photo-index="${state.modalPhotoIndex}"]`);
+  if (!activeSlide) {
+    return;
+  }
+  activeSlide.scrollIntoView({
+    behavior,
+    block: "nearest",
+    inline: "nearest",
+  });
+}
+
+function updateModalLightbox(detail, options = {}) {
+  if (!refs.modalLightboxTrack) {
+    return;
+  }
+  const { scroll = false, behavior = "smooth" } = options;
+  const photos = getDetailPhotos(detail);
+  const hasGallery = photos.length > 1;
+  if (refs.modalLightboxCounter) {
+    refs.modalLightboxCounter.textContent = `${state.modalPhotoIndex + 1} / ${photos.length}`;
+  }
+  if (refs.modalLightboxPrev) {
+    refs.modalLightboxPrev.disabled = state.modalPhotoIndex <= 0;
+    refs.modalLightboxPrev.classList.toggle("is-hidden", !hasGallery);
+  }
+  if (refs.modalLightboxNext) {
+    refs.modalLightboxNext.disabled = state.modalPhotoIndex >= photos.length - 1;
+    refs.modalLightboxNext.classList.toggle("is-hidden", !hasGallery);
+  }
+  refs.modalLightboxTrack.querySelectorAll(".modal-lightbox-slide").forEach((slide, index) => {
+    slide.classList.toggle("is-active", index === state.modalPhotoIndex);
+  });
+  if (scroll) {
+    syncModalLightboxPosition(behavior);
+  }
+}
+
+function renderModalLightbox(detail) {
+  if (!refs.modalLightboxTrack) {
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  getDetailPhotos(detail).forEach((photo, index) => {
+    fragment.appendChild(buildLightboxSlide(detail, photo, index));
+  });
+  refs.modalLightboxTrack.replaceChildren(fragment);
+  updateModalLightbox(detail, { scroll: state.modalLightboxOpen, behavior: "auto" });
+}
+
+function openModalLightbox(detail, nextIndex = state.modalPhotoIndex) {
+  const photos = getDetailPhotos(detail);
+  const normalized = Math.max(0, Math.min(nextIndex, photos.length - 1));
+  if (!photos[normalized]?.src || !refs.modalLightbox) {
+    return;
+  }
+  state.modalPhotoIndex = normalized;
+  state.modalLightboxOpen = true;
+  renderModalLightbox(detail);
+  refs.modalLightbox.classList.remove("is-hidden");
+  refs.modalLightbox.setAttribute("aria-hidden", "false");
+  document.body.classList.add("modal-lightbox-open");
+  updateModalLightbox(detail, { scroll: true, behavior: "auto" });
+}
+
+function closeModalLightbox() {
+  if (state.modalLightboxScrollFrame) {
+    cancelAnimationFrame(state.modalLightboxScrollFrame);
+    state.modalLightboxScrollFrame = 0;
+  }
+  state.modalLightboxOpen = false;
+  document.body.classList.remove("modal-lightbox-open");
+  if (!refs.modalLightbox) {
+    return;
+  }
+  refs.modalLightbox.classList.add("is-hidden");
+  refs.modalLightbox.setAttribute("aria-hidden", "true");
 }
 
 function buildModalPhotoMeta(detail, photo) {
@@ -1452,7 +2129,8 @@ function buildModalDetailRow(label, value) {
   return row;
 }
 
-function updateModalPhoto(detail) {
+function updateModalPhoto(detail, options = {}) {
+  const { syncLightbox = true, lightboxBehavior = "smooth" } = options;
   const photos = getDetailPhotos(detail);
   state.modalPhotoIndex = Math.max(0, Math.min(state.modalPhotoIndex, photos.length - 1));
   const photo = photos[state.modalPhotoIndex];
@@ -1462,6 +2140,8 @@ function updateModalPhoto(detail) {
     return;
   }
   const mediaNode = frame.querySelector("img, .empty-state");
+  frame.classList.toggle("is-empty", !photo?.src);
+  syncModalFrameState(frame, photo);
   const replacement = makePhotoElement(photo, detail.name);
   const overlay = frame.querySelector(".modal-slider-overlay");
   if (overlay) {
@@ -1493,16 +2173,19 @@ function updateModalPhoto(detail) {
   refs.modalContent.querySelectorAll(".modal-slider-dot").forEach((dot, index) => {
     dot.classList.toggle("is-active", index === state.modalPhotoIndex);
   });
+  if (state.modalLightboxOpen) {
+    updateModalLightbox(detail, { scroll: syncLightbox, behavior: lightboxBehavior });
+  }
 }
 
-function setModalPhotoIndex(detail, nextIndex) {
+function setModalPhotoIndex(detail, nextIndex, options = {}) {
   const photos = getDetailPhotos(detail);
   const normalized = Math.max(0, Math.min(nextIndex, photos.length - 1));
   if (normalized === state.modalPhotoIndex) {
     return;
   }
   state.modalPhotoIndex = normalized;
-  updateModalPhoto(detail);
+  updateModalPhoto(detail, options);
 }
 
 function renderModal(detail) {
@@ -1520,7 +2203,23 @@ function renderModal(detail) {
 
   const hero = createElement("section", "modal-panel modal-hero");
   const frame = createElement("div", "modal-media-frame");
+  frame.classList.toggle("is-empty", !photo?.src);
   frame.appendChild(makePhotoElement(photo, detail.name));
+  syncModalFrameState(frame, photo);
+  frame.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!photo?.src || target?.closest(".modal-slider-button")) {
+      return;
+    }
+    openModalLightbox(detail, state.modalPhotoIndex);
+  });
+  frame.addEventListener("keydown", (event) => {
+    if (!photo?.src || (event.key !== "Enter" && event.key !== " ")) {
+      return;
+    }
+    event.preventDefault();
+    openModalLightbox(detail, state.modalPhotoIndex);
+  });
   if (photos.length > 1) {
     const sliderOverlay = createElement("div", "modal-slider-overlay");
     const prev = buildSliderButton("prev", state.modalPhotoIndex <= 0, () => setModalPhotoIndex(detail, state.modalPhotoIndex - 1));
@@ -1542,6 +2241,60 @@ function renderModal(detail) {
     });
     hero.appendChild(dots);
   }
+  if (false) {
+    const feedbackPanelPrimary = createElement("div", "modal-feedback");
+    const feedbackPanel = feedbackPanelPrimary;
+  feedbackPanel.appendChild(createElement("div", "modal-section-title", "Оценка объекта"));
+  const voteRow = createElement("div", "vote-row");
+  const likeButton = buildVoteButton("like", feedback.likes, feedback.user_vote === "like", state.feedbackBusy || feedback.can_vote === false);
+  const dislikeButton = buildVoteButton("dislike", feedback.dislikes, feedback.user_vote === "dislike", state.feedbackBusy || feedback.can_vote === false);
+  likeButton.addEventListener("click", () => handleFeedback(detail, "like"));
+  dislikeButton.addEventListener("click", () => handleFeedback(detail, "dislike"));
+  voteRow.append(likeButton, dislikeButton);
+  const voteNoteText = feedback.note || (feedback.can_vote === false ? "Ваш голос уже учтен" : "Проголосовать можно только один раз");
+  feedbackPanel.append(voteRow, createElement("div", "vote-note", voteNoteText));
+    hero.appendChild(feedbackPanel);
+  }
+  const heroTop = createElement("div", "modal-overview-top");
+  const heroBadges = createElement("div", "modal-badges");
+  const categoryChip = buildModalChip(detail.category || "Объект");
+  categoryChip.style.background = palette.soft;
+  categoryChip.style.color = palette.text;
+  categoryChip.style.borderColor = `${palette.accent}22`;
+  heroBadges.appendChild(categoryChip);
+  heroBadges.appendChild(buildModalChip(detail.year || "Год не указан", "modal-chip-neutral"));
+  const status = createElement("div", "modal-status", detail.status || "Статус не указан");
+  status.style.background = `${statusColor}18`;
+  status.style.color = statusColor;
+  status.style.border = `1px solid ${statusColor}55`;
+  heroTop.append(heroBadges, status);
+  hero.appendChild(heroTop);
+  const highlightGrid = createElement("div", "modal-highlight-grid");
+  [
+    ["Этап", detail.stage || "Уточняется"],
+    ["Обновлено", detail.updated_at || "—"],
+    ["Бюджет", detail.budget || "—"],
+    ["Срок", `${detail.start_date || "—"} → ${detail.deadline || "—"}`],
+  ].forEach(([label, value]) => {
+    highlightGrid.appendChild(buildModalHighlight(label, value));
+  });
+  hero.appendChild(highlightGrid);
+  const progressPanel = createElement("section", "modal-progress-panel");
+  progressPanel.appendChild(createElement("div", "modal-section-title", "Статус и сроки"));
+  const progressIntro = createElement("div", "modal-progress-intro");
+  progressIntro.appendChild(createElement("div", "modal-progress-stage", detail.stage || "Этап уточняется"));
+  progressIntro.appendChild(createElement("div", "modal-progress-value", `${detail.progress || 0}%`));
+  progressPanel.appendChild(progressIntro);
+  const track = createElement("div", "modal-progress-track");
+  const fill = createElement("div", "modal-progress-fill");
+  fill.style.width = `${detail.progress || 0}%`;
+  track.appendChild(fill);
+  progressPanel.appendChild(track);
+  const progressMeta = createElement("div", "modal-progress-meta");
+  progressMeta.appendChild(createElement("div", "modal-progress-copy", `${detail.start_date || "—"} → ${detail.deadline || "—"}`));
+  progressMeta.appendChild(createElement("div", "modal-progress-side-note", detail.status || "Без статуса"));
+  progressPanel.appendChild(progressMeta);
+  hero.appendChild(progressPanel);
   const feedbackPanel = createElement("div", "modal-feedback");
   feedbackPanel.appendChild(createElement("div", "modal-section-title", "Оценка объекта"));
   const voteRow = createElement("div", "vote-row");
@@ -1554,68 +2307,38 @@ function renderModal(detail) {
   feedbackPanel.append(voteRow, createElement("div", "vote-note", voteNoteText));
   hero.appendChild(feedbackPanel);
 
-  const overview = createElement("section", "modal-panel modal-overview");
-  const overviewTop = createElement("div", "modal-overview-top");
-  const badges = createElement("div", "modal-badges");
-  const categoryChip = buildModalChip(detail.category || "Объект");
-  categoryChip.style.background = palette.soft;
-  categoryChip.style.color = palette.text;
-  categoryChip.style.borderColor = `${palette.accent}22`;
-  badges.appendChild(categoryChip);
-  badges.appendChild(buildModalChip(detail.year || "Год не указан", "modal-chip-neutral"));
-  const status = createElement("div", "modal-status", detail.status || "Статус не указан");
-  status.style.background = `${statusColor}18`;
-  status.style.color = statusColor;
-  status.style.border = `1px solid ${statusColor}55`;
-  overviewTop.append(badges, status);
-  overview.appendChild(overviewTop);
+  const overview = createElement("section", "modal-panel modal-main");
   overview.appendChild(createElement("div", "modal-kicker", "Карточка объекта"));
   const title = createElement("h2", "modal-title", detail.name || "Без названия");
   title.id = "object-modal-title";
   overview.appendChild(title);
   overview.appendChild(createElement("p", "modal-subtitle", locationParts.join(" · ") || "Муниципалитет и населённый пункт не указаны"));
-  const highlightGrid = createElement("div", "modal-highlight-grid");
-  [
-    ["Этап", detail.stage || "Уточняется"],
-    ["Обновлено", detail.updated_at || "—"],
-    ["Бюджет", detail.budget || "—"],
-    ["Срок", `${detail.start_date || "—"} → ${detail.deadline || "—"}`],
-  ].forEach(([label, value]) => {
-    highlightGrid.appendChild(buildModalHighlight(label, value));
-  });
-  overview.appendChild(highlightGrid);
 
-  const description = createElement("section", "modal-panel modal-description");
+  const description = createElement("section", "modal-section-block modal-description");
   description.appendChild(createElement("div", "modal-section-title", "Описание объекта"));
   description.appendChild(createElement("div", "modal-body", detail.description || "Описание будет добавлено позже."));
 
-  const details = createElement("section", "modal-panel modal-details");
-  details.appendChild(createElement("div", "modal-section-title", "Статус и участники"));
-  const progressIntro = createElement("div", "modal-progress-intro");
-  progressIntro.appendChild(createElement("div", "modal-progress-stage", detail.stage || "Этап уточняется"));
-  progressIntro.appendChild(createElement("div", "modal-progress-value", `${detail.progress || 0}%`));
-  details.appendChild(progressIntro);
-  const track = createElement("div", "modal-progress-track");
-  const fill = createElement("div", "modal-progress-fill");
-  fill.style.width = `${detail.progress || 0}%`;
-  track.appendChild(fill);
-  details.appendChild(track);
-  const progressMeta = createElement("div", "modal-progress-meta");
-  progressMeta.appendChild(createElement("div", "modal-progress-copy", `${detail.start_date || "—"} → ${detail.deadline || "—"}`));
-  progressMeta.appendChild(createElement("div", "modal-progress-side-note", detail.status || "Без статуса"));
-  details.appendChild(progressMeta);
+  overview.appendChild(description);
+
+  const details = createElement("section", "modal-section-block modal-details");
+  details.appendChild(createElement("div", "modal-section-title", "Команда и расположение"));
   const detailList = createElement("div", "modal-detail-list");
   [
+    ["Населённый пункт", detail.locality || "—"],
+    ["Муниципалитет", detail.district || "—"],
     ["Заказчик", detail.customer || "—"],
     ["Подрядчик", detail.contractor || "—"],
     ["Ответственный", detail.responsible || "—"],
     ["Куратор", detail.supervisor || "—"],
+    ["Ориентир", detail.approximate_address || "—"],
   ].forEach(([label, value]) => {
     detailList.appendChild(buildModalDetailRow(label, value));
   });
   details.appendChild(detailList);
 
-  const note = createElement("section", "modal-panel modal-risk");
+  overview.appendChild(details);
+
+  const note = createElement("section", "modal-section-block modal-risk");
   note.appendChild(createElement("div", "modal-section-title", "Риски и примечания"));
   note.appendChild(createElement("div", "modal-note-body", detail.risk || "Существенные риски не выделены."));
   if (tagsList.length) {
@@ -1632,8 +2355,11 @@ function renderModal(detail) {
     note.appendChild(tagsBlock);
   }
 
-  layout.append(hero, overview, description, details, note);
+  overview.appendChild(note);
+
+  layout.append(hero, overview);
   refs.modalContent.appendChild(layout);
+  renderModalLightbox(detail);
 }
 
 function resetModalScroll() {
@@ -1649,6 +2375,7 @@ async function openModal(item) {
   if (!objectId) {
     return;
   }
+  closeModalLightbox();
   state.modalObjectId = objectId;
   state.modalPhotoIndex = 0;
   updateUrlState();
@@ -1674,6 +2401,7 @@ async function openModal(item) {
 }
 
 function closeModal() {
+  closeModalLightbox();
   state.modalObjectId = null;
   updateUrlState();
   refs.modal.classList.add("is-hidden");
@@ -1829,14 +2557,14 @@ function initMap(bundle) {
     target: refs.mapContainer,
     layers: [
       new TileLayer({
-        source: new OSM({ wrapX: false }),
+        source: new OSM({ url: "/api/map-tiles/osm/{z}/{x}/{y}.png", wrapX: false }),
         zIndex: 0,
       }),
       state.maskLayer,
       state.districtLayer,
     ],
     view: state.view,
-    controls: defaultControls({ zoom: false, rotate: false }),
+    controls: defaultControls ? defaultControls({ zoom: false, rotate: false }) : undefined,
   });
 
   fitHome(false);
@@ -1914,18 +2642,113 @@ function bindGlobalUi() {
   refs.modal.addEventListener("click", (event) => {
     if (event.target instanceof HTMLElement && event.target.dataset.closeModal === "true") {
       closeModal();
+      return;
+    }
+    if (event.target instanceof HTMLElement && event.target.dataset.closeLightbox === "true") {
+      closeModalLightbox();
     }
   });
   refs.modalClose.addEventListener("click", closeModal);
+  [refs.modalLightboxPrev, refs.modalLightboxNext].forEach((button, index) => {
+    if (!button) {
+      return;
+    }
+    const direction = index === 0 ? "prev" : "next";
+    button.innerHTML = "";
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 20 20");
+    icon.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "2.2");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("d", direction === "prev" ? "M11.75 4.75 6.5 10l5.25 5.25" : "M8.25 4.75 13.5 10l-5.25 5.25");
+    icon.appendChild(path);
+    button.appendChild(icon);
+    button.addEventListener("click", () => {
+      const detail = getActiveModalDetail();
+      if (!detail) {
+        return;
+      }
+      setModalPhotoIndex(detail, state.modalPhotoIndex + (direction === "prev" ? -1 : 1));
+    });
+  });
+  refs.modalLightboxClose?.addEventListener("click", closeModalLightbox);
+  refs.modalLightboxTrack?.addEventListener("scroll", () => {
+    if (!state.modalLightboxOpen || state.modalLightboxScrollFrame) {
+      return;
+    }
+    state.modalLightboxScrollFrame = requestAnimationFrame(() => {
+      state.modalLightboxScrollFrame = 0;
+      const detail = getActiveModalDetail();
+      if (!detail || !refs.modalLightboxTrack) {
+        return;
+      }
+      const photos = getDetailPhotos(detail);
+      const nextIndex = Math.max(
+        0,
+        Math.min(Math.round(refs.modalLightboxTrack.scrollLeft / Math.max(refs.modalLightboxTrack.clientWidth, 1)), photos.length - 1),
+      );
+      if (nextIndex !== state.modalPhotoIndex) {
+        state.modalPhotoIndex = nextIndex;
+        updateModalPhoto(detail, { syncLightbox: false });
+      } else {
+        updateModalLightbox(detail, { scroll: false });
+      }
+    });
+  });
+  refs.modalLightboxTrack?.addEventListener("wheel", (event) => {
+    if (!state.modalLightboxOpen) {
+      return;
+    }
+    const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+    if (Math.abs(delta) < 24) {
+      return;
+    }
+    const now = Date.now();
+    if (now - state.modalLightboxWheelTick < 220) {
+      event.preventDefault();
+      return;
+    }
+    state.modalLightboxWheelTick = now;
+    const detail = getActiveModalDetail();
+    if (!detail) {
+      return;
+    }
+    event.preventDefault();
+    setModalPhotoIndex(detail, state.modalPhotoIndex + (delta > 0 ? 1 : -1));
+  }, { passive: false });
   window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.modalLightboxOpen) {
+      closeModalLightbox();
+      return;
+    }
     if (event.key === "Escape" && state.modalObjectId) {
       closeModal();
+      return;
     }
+    if (!state.modalObjectId || !["ArrowLeft", "ArrowRight"].includes(event.key)) {
+      return;
+    }
+    const detail = getActiveModalDetail();
+    if (!detail || getDetailPhotos(detail).length < 2) {
+      return;
+    }
+    event.preventDefault();
+    setModalPhotoIndex(detail, state.modalPhotoIndex + (event.key === "ArrowRight" ? 1 : -1));
   });
   window.addEventListener("resize", scheduleMapResizeSync);
 }
 
 async function init() {
+  setAppLoadingState(
+    "Загружаем карту ЕАО...",
+    "Получаем геометрию области и стартовые данные карты.",
+    false,
+    "bundle",
+  );
   setMapState("Загрузка карты…");
   bindGlobalUi();
   refs.cardsList.innerHTML = `<div class="empty-state">Загрузка объектов…</div>`;
@@ -1939,6 +2762,19 @@ async function init() {
     initMap(bundle);
     populateFilterControls();
     syncPanelButtons();
+    setAppLoadingState(
+      "Карта загружена...",
+      "Поднимаем базовую подложку и районные слои.",
+      false,
+      "map",
+    );
+    void waitForInitialMapRender(650);
+    setAppLoadingState(
+      "Карта загружена...",
+      "Загружаем карточки объектов и сводные данные.",
+      false,
+      "objects",
+    );
     setMapState("Карта загружена, подготавливаем объекты…");
 
     const { payload, error } = await objectsPromise;
@@ -1952,6 +2788,12 @@ async function init() {
     state.objectsVersion += 1;
     invalidateCollections();
     populateFilterControls();
+    setAppLoadingState(
+      "Карта загружена...",
+      "Собираем фильтры, карточки и начальное состояние интерфейса.",
+      false,
+      "ui",
+    );
     renderFilteredState();
     setMapState("Показана общая карта области");
 
@@ -1971,11 +2813,19 @@ async function init() {
         await openModal(initialObject);
       }
     }
+    hideAppLoadingState();
   } catch (error) {
     console.error(error);
+    setAppLoadingState(
+      "Не удалось загрузить карту",
+      "Проверьте, что локальный сервер запущен и данные карты доступны.",
+      true,
+      appLoadingState.stepId,
+    );
     setMapState("Не удалось загрузить карту и данные.");
     refs.cardsList.innerHTML = `<div class="empty-state">Проверьте, что Flask-сервер запущен и данные доступны.</div>`;
   }
 }
 
+bootAppLoadingLoop();
 void init();

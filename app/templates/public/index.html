@@ -3,13 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.6.1/ol.css" />
+    <link rel="stylesheet" href="/npm/ol@10.6.1/ol.css" />
     <link rel="stylesheet" href="{{ url_for('static', filename='site/site.css') }}" />
+    <script src="{{ url_for('static', filename='site/loading-screen.js') }}" defer></script>
   </head>
   <body class="site-page">
+    <div class="app-loading-overlay" id="app-loading-overlay" aria-live="polite">
+      <div class="app-loading-card">
+        <div class="app-loading-visual" id="app-loading-visual" aria-hidden="true">
+          <canvas id="app-loading-canvas"></canvas>
+          <div class="app-loading-title" id="app-loading-title">Загружаем карту</div>
+        </div>
+      </div>
+    </div>
     <main class="site-layout">
       <aside class="filters-panel is-open" id="filters-panel">
         <div class="panel-head">
@@ -110,6 +116,16 @@
         <button class="modal-close" id="modal-close" type="button" aria-label="Закрыть карточку объекта">×</button>
         <div class="object-modal-content" id="object-modal-content"></div>
       </section>
+      <section class="modal-lightbox is-hidden" id="modal-lightbox" aria-hidden="true" aria-label="Просмотр фотографий">
+        <div class="modal-lightbox-backdrop" data-close-lightbox="true"></div>
+        <div class="modal-lightbox-shell">
+          <div class="modal-lightbox-counter" id="modal-lightbox-counter">1 / 1</div>
+          <button class="modal-lightbox-close" id="modal-lightbox-close" type="button" aria-label="Закрыть просмотр фото">×</button>
+          <button class="modal-lightbox-nav is-prev" id="modal-lightbox-prev" type="button" aria-label="Предыдущее фото"></button>
+          <div class="modal-lightbox-track" id="modal-lightbox-track"></div>
+          <button class="modal-lightbox-nav is-next" id="modal-lightbox-next" type="button" aria-label="Следующее фото"></button>
+        </div>
+      </section>
     </div>
 
     <template id="object-card-template">
@@ -126,6 +142,9 @@
     <script>
       window.EAO_SITE_CONFIG = {{ {"categories": categories}|tojson }};
     </script>
+    <script src="/npm/animejs@3.2.2/lib/anime.min.js"></script>
+    <script src="/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+    <script src="/npm/ol@10.6.1/dist/ol.js"></script>
     <script type="module" src="{{ url_for('static', filename='site/openlayers-app.js') }}"></script>
   </body>
 </html>

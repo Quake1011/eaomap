@@ -1,16 +1,28 @@
 from __future__ import annotations
 
 import csv
+import html
+import re
+import hashlib
+import http.client
 import io
 import json
+import mimetypes
 import os
 import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from difflib import SequenceMatcher
 from functools import wraps
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from flask import (
     Flask,
     Response,
+    current_app,
     flash,
     jsonify,
     redirect,
@@ -46,15 +58,20 @@ from app.database import (
     list_categories,
     list_categories_with_usage,
     list_objects,
-    list_public_objects,
+    list_public_object_summaries,
     log_audit_event,
     rename_category,
     sync_object_map_positions,
     update_object,
     verify_admin_credentials,
 )
-from app.osm_bundle import get_map_bundle, resolve_object_coordinates, resolve_single_object_coordinates
-from generate_eao_svg import generate_snapshot
+from app.osm_bundle import (
+    get_map_bundle,
+    get_map_bundle_json,
+    resolve_approximate_object_position,
+    resolve_single_object_coordinates,
+)
+from generate_eao_svg import generate_snapshot, normalize_lookup_key
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -74,6 +91,56 @@ AUDIT_LOG_PAGE_SIZE = 50
 OBJECTS_PAGE_SIZE = 30
 FEEDBACK_CLIENT_COOKIE_NAME = "eao_feedback_client"
 FEEDBACK_CLIENT_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 2
+OSM_TILE_PROXY_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+OSM_TILE_PROXY_MAX_Z = 19
+OSM_TILE_CACHE_MAX_AGE = 60 * 60 * 24 * 7
+OSM_TILE_PROXY_TIMEOUT = 12
+OSM_TILE_PROXY_RETRY_ATTEMPTS = 3
+OSM_TILE_PROXY_RETRY_DELAY = 0.35
+NPM_PROXY_BASE_URL = "https://cdn.jsdelivr.net/npm/"
+NPM_PROXY_CACHE_DIR = ROOT_DIR / "cache" / "npm_proxy"
+NPM_PROXY_CACHE_MAX_AGE = 60 * 60 * 24 * 30
+NPM_PROXY_TIMEOUT = 15
+NPM_PROXY_RETRY_ATTEMPTS = 3
+NPM_PROXY_RETRY_DELAY = 0.35
+NPM_PROXY_ALLOWED_PACKAGES = (
+    "ol@10.6.1",
+    "rbush@4.0.1",
+    "quickselect@3.0.0",
+    "animejs@3.2.2",
+    "gsap@3.12.5",
+)
+OSM_ADDRESS_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+OSM_ADDRESS_SEARCH_CACHE_DIR = ROOT_DIR / "cache" / "osm_address_search"
+OSM_ADDRESS_SEARCH_CACHE_MAX_AGE = 60 * 60 * 24 * 30
+OSM_ADDRESS_SEARCH_TIMEOUT = 15
+OSM_ADDRESS_SEARCH_RETRY_ATTEMPTS = 2
+OSM_ADDRESS_SEARCH_RETRY_DELAY = 0.4
+OSM_ADDRESS_SEARCH_LIMIT = 6
+OSM_ADDRESS_SEARCH_MIN_INTERVAL = 1.05
+OSM_ADDRESS_SEARCH_REGION = "Еврейская автономная область"
+OSM_ADDRESS_SEARCH_COUNTRY = "Россия"
+OSM_ADDRESS_SETTLEMENT_FUZZY_THRESHOLD = 0.84
+OSM_ADDRESS_PLACE_PRIORITY = {
+    "city": 4,
+    "town": 3,
+    "village": 2,
+    "hamlet": 1,
+    "locality": 1,
+}
+OSM_ADDRESS_LOCALITY_PREFIXES = {
+    "г",
+    "гор",
+    "город",
+    "пгт",
+    "пос",
+    "поселок",
+    "с",
+    "село",
+    "д",
+    "дер",
+    "деревня",
+}
 CSV_EXPORT_FIELDS = [
     "db_id",
     "name",
@@ -94,6 +161,7 @@ CSV_EXPORT_FIELDS = [
     "updated_at",
     "budget",
     "risk",
+    "approximate_address",
     "tags",
     "latitude",
     "longitude",
@@ -281,6 +349,605 @@ def delete_confirmation_matches(value: object) -> bool:
     return normalized == DELETE_CONFIRM_WORD
 
 
+def is_allowed_npm_proxy_resource(resource: str) -> bool:
+    normalized = str(resource or "").strip().lstrip("/")
+    if not normalized:
+        return False
+    return any(
+        normalized == package_name or normalized.startswith(f"{package_name}/")
+        for package_name in NPM_PROXY_ALLOWED_PACKAGES
+    )
+
+
+def npm_proxy_cache_path(resource: str) -> Path | None:
+    normalized = str(resource or "").strip().lstrip("/")
+    if not normalized:
+        return None
+    pure_path = PurePosixPath(normalized)
+    if pure_path.is_absolute() or any(part in {"", ".", ".."} for part in pure_path.parts):
+        return None
+    digest = hashlib.sha1(normalized.encode("utf-8")).hexdigest()
+    return NPM_PROXY_CACHE_DIR / digest[:2] / f"{digest}.cache"
+
+
+def npm_proxy_content_type(resource: str, upstream_content_type: str | None = None) -> str:
+    if upstream_content_type:
+        return upstream_content_type
+    normalized = str(resource or "").lower()
+    if normalized.endswith("/+esm") or normalized.endswith(".js"):
+        return "application/javascript; charset=utf-8"
+    if normalized.endswith(".css"):
+        return "text/css; charset=utf-8"
+    if normalized.endswith(".json") or normalized.endswith(".map"):
+        return "application/json; charset=utf-8"
+    guessed_type, _ = mimetypes.guess_type(normalized)
+    return guessed_type or "application/octet-stream"
+
+
+_osm_address_search_lock = threading.Lock()
+_osm_address_search_last_requested_at = 0.0
+_osm_address_settlement_index: list[dict[str, object]] | None = None
+
+
+def normalize_osm_search_text(value: str) -> str:
+    normalized = str(value or "").strip().lower().replace("ё", "е")
+    return re.sub(r"[^a-zа-я0-9]+", " ", normalized).strip()
+
+
+def tokenize_osm_search_text(value: str) -> list[str]:
+    normalized = normalize_osm_search_text(value)
+    return [token for token in normalized.split(" ") if token]
+
+
+def build_osm_address_settlement_index() -> list[dict[str, object]]:
+    global _osm_address_settlement_index
+    if _osm_address_settlement_index is not None:
+        return _osm_address_settlement_index
+
+    bundle = get_map_bundle()
+    settlements = bundle.get("settlements", []) if isinstance(bundle, dict) else []
+    items: list[dict[str, object]] = []
+    for settlement in settlements:
+        if not isinstance(settlement, dict):
+            continue
+        name = str(settlement.get("name", "")).strip()
+        normalized_key = normalize_lookup_key(str(settlement.get("normalized") or name))
+        tokens = tokenize_osm_search_text(name)
+        if not name or not normalized_key or not tokens:
+            continue
+        place = str(settlement.get("place", "")).strip().lower()
+        items.append(
+            {
+                "name": name,
+                "normalized_key": normalized_key,
+                "tokens": tokens,
+                "place": place,
+                "priority": OSM_ADDRESS_PLACE_PRIORITY.get(place, 0),
+            }
+        )
+
+    items.sort(
+        key=lambda item: (
+            -int(item["priority"]),
+            -len(item["tokens"]),
+            -len(str(item["normalized_key"])),
+            str(item["name"]),
+        )
+    )
+    _osm_address_settlement_index = items
+    return items
+
+
+def find_best_osm_settlement_match(value: str) -> dict[str, object] | None:
+    query_tokens = tokenize_osm_search_text(value)
+    if not query_tokens:
+        return None
+
+    best_match: dict[str, object] | None = None
+    settlement_index = build_osm_address_settlement_index()
+    for settlement in settlement_index:
+        settlement_tokens = list(settlement["tokens"])
+        if not settlement_tokens:
+            continue
+        min_window = max(1, len(settlement_tokens) - 1)
+        max_window = min(len(query_tokens), len(settlement_tokens) + 2)
+        for start in range(len(query_tokens)):
+            for window_length in range(min_window, max_window + 1):
+                end = start + window_length
+                if end > len(query_tokens):
+                    continue
+                raw_window_tokens = query_tokens[start:end]
+                cleaned_window_tokens = [
+                    token for token in raw_window_tokens if token not in OSM_ADDRESS_LOCALITY_PREFIXES
+                ]
+                if not cleaned_window_tokens:
+                    continue
+
+                candidate_key = "".join(cleaned_window_tokens)
+                exact_match = cleaned_window_tokens == settlement_tokens
+                ratio = 1.0 if exact_match else SequenceMatcher(None, candidate_key, settlement["normalized_key"]).ratio()
+                if not exact_match and ratio < OSM_ADDRESS_SETTLEMENT_FUZZY_THRESHOLD:
+                    continue
+
+                score = (
+                    (2.0 if exact_match else ratio)
+                    + float(settlement["priority"]) * 0.04
+                    - abs(len(cleaned_window_tokens) - len(settlement_tokens)) * 0.02
+                    - start * 0.003
+                )
+                candidate = {
+                    "name": settlement["name"],
+                    "normalized_key": settlement["normalized_key"],
+                    "start": start,
+                    "end": end,
+                    "score": score,
+                    "ratio": ratio,
+                    "exact": exact_match,
+                }
+                if best_match is None or float(candidate["score"]) > float(best_match["score"]):
+                    best_match = candidate
+    return best_match
+
+
+def strip_osm_locality_from_query(value: str, match: dict[str, object] | None) -> str:
+    query_tokens = tokenize_osm_search_text(value)
+    if not query_tokens or not match:
+        return " ".join(query_tokens)
+
+    start = int(match.get("start", -1))
+    end = int(match.get("end", -1))
+    if start < 0 or end <= start or end > len(query_tokens):
+        return " ".join(query_tokens)
+
+    remaining_tokens = query_tokens[:start] + query_tokens[end:]
+    return " ".join(remaining_tokens).strip()
+
+
+def resolve_osm_address_search_terms(
+    approximate_address: str,
+    locality: str = "",
+) -> dict[str, str]:
+    normalized_address = " ".join(str(approximate_address or "").strip().split())
+    normalized_locality = " ".join(str(locality or "").strip().split())
+
+    locality_match = find_best_osm_settlement_match(normalized_locality) if normalized_locality else None
+    address_match = find_best_osm_settlement_match(normalized_address) if normalized_address else None
+
+    resolved_locality = locality_match["name"] if locality_match else normalized_locality
+    resolved_address = normalized_address
+
+    if address_match:
+        should_strip_locality = (
+            not normalized_locality
+            or not resolved_locality
+            or normalize_lookup_key(resolved_locality) == str(address_match["normalized_key"])
+            or (
+                locality_match is not None
+                and str(locality_match["normalized_key"]) == str(address_match["normalized_key"])
+            )
+        )
+        if should_strip_locality:
+            resolved_locality = resolved_locality or str(address_match["name"])
+            resolved_address = strip_osm_locality_from_query(normalized_address, address_match)
+
+    if normalized_locality and not resolved_locality:
+        resolved_locality = normalized_locality
+
+    resolved_address = " ".join(str(resolved_address or "").strip().split())
+    resolved_locality = " ".join(str(resolved_locality or "").strip().split())
+    return {
+        "address": resolved_address,
+        "locality": resolved_locality,
+    }
+
+
+def compose_osm_address_queries(
+    address: str,
+    locality: str = "",
+    district: str = "",
+) -> list[str]:
+    normalized_address = " ".join(str(address or "").strip().split())
+    normalized_locality = " ".join(str(locality or "").strip().split())
+    normalized_district = " ".join(str(district or "").strip().split())
+    queries: list[str] = []
+    seen_queries: set[str] = set()
+
+    def add_query(*parts: str) -> None:
+        query_parts: list[str] = []
+        seen_parts: set[str] = set()
+        for raw_part in parts:
+            part = " ".join(str(raw_part or "").strip().split())
+            if not part:
+                continue
+            normalized_part = part.casefold()
+            if normalized_part in seen_parts:
+                continue
+            seen_parts.add(normalized_part)
+            query_parts.append(part)
+        if not query_parts:
+            return
+        query = ", ".join(query_parts)
+        normalized_query = query.casefold()
+        if normalized_query in seen_queries:
+            return
+        seen_queries.add(normalized_query)
+        queries.append(query)
+
+    if normalized_address and normalized_locality:
+        add_query(
+            normalized_locality,
+            normalized_address,
+            normalized_district,
+            OSM_ADDRESS_SEARCH_REGION,
+            OSM_ADDRESS_SEARCH_COUNTRY,
+        )
+        add_query(
+            normalized_address,
+            normalized_locality,
+            normalized_district,
+            OSM_ADDRESS_SEARCH_REGION,
+            OSM_ADDRESS_SEARCH_COUNTRY,
+        )
+        add_query(normalized_locality, normalized_address, OSM_ADDRESS_SEARCH_REGION, OSM_ADDRESS_SEARCH_COUNTRY)
+        add_query(normalized_address, normalized_locality, OSM_ADDRESS_SEARCH_REGION, OSM_ADDRESS_SEARCH_COUNTRY)
+    elif normalized_address:
+        add_query(
+            normalized_address,
+            normalized_district,
+            OSM_ADDRESS_SEARCH_REGION,
+            OSM_ADDRESS_SEARCH_COUNTRY,
+        )
+        add_query(normalized_address, OSM_ADDRESS_SEARCH_REGION, OSM_ADDRESS_SEARCH_COUNTRY)
+    elif normalized_locality:
+        add_query(
+            normalized_locality,
+            normalized_district,
+            OSM_ADDRESS_SEARCH_REGION,
+            OSM_ADDRESS_SEARCH_COUNTRY,
+        )
+        add_query(normalized_locality, OSM_ADDRESS_SEARCH_REGION, OSM_ADDRESS_SEARCH_COUNTRY)
+
+    return queries
+
+
+def build_osm_address_queries(
+    approximate_address: str,
+    locality: str = "",
+    district: str = "",
+) -> list[str]:
+    queries: list[str] = []
+    seen_queries: set[str] = set()
+    resolved_terms = resolve_osm_address_search_terms(approximate_address, locality=locality)
+    normalized_address = resolved_terms["address"]
+    normalized_locality = resolved_terms["locality"]
+    normalized_district = " ".join(str(district or "").strip().split())
+
+    for query in compose_osm_address_queries(
+        normalized_address,
+        locality=normalized_locality,
+        district=normalized_district,
+    ):
+        normalized_query = query.casefold()
+        if normalized_query in seen_queries:
+            continue
+        seen_queries.add(normalized_query)
+        queries.append(query)
+
+    for query in compose_osm_address_queries(
+        approximate_address,
+        locality=locality,
+        district=normalized_district,
+    ):
+        normalized_query = query.casefold()
+        if normalized_query in seen_queries:
+            continue
+        seen_queries.add(normalized_query)
+        queries.append(query)
+
+    return queries
+
+
+def build_osm_address_query(
+    approximate_address: str,
+    locality: str = "",
+    district: str = "",
+) -> str:
+    queries = build_osm_address_queries(approximate_address, locality=locality, district=district)
+    return queries[0] if queries else ""
+
+
+def build_osm_address_search_requests(
+    approximate_address: str,
+    locality: str = "",
+    district: str = "",
+) -> list[dict[str, str]]:
+    resolved_terms = resolve_osm_address_search_terms(approximate_address, locality=locality)
+    normalized_address = resolved_terms["address"]
+    normalized_locality = resolved_terms["locality"]
+    normalized_district = " ".join(str(district or "").strip().split())
+    requests: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def add_request(params: dict[str, str]) -> None:
+        filtered = {key: value for key, value in params.items() if value}
+        if not filtered:
+            return
+        key = json.dumps(filtered, ensure_ascii=False, sort_keys=True)
+        if key in seen:
+            return
+        seen.add(key)
+        requests.append(filtered)
+
+    if normalized_address and normalized_locality:
+        add_request(
+            {
+                "street": normalized_address,
+                "city": normalized_locality,
+                "county": normalized_district,
+                "state": OSM_ADDRESS_SEARCH_REGION,
+                "country": OSM_ADDRESS_SEARCH_COUNTRY,
+            }
+        )
+        if normalized_district:
+            add_request(
+                {
+                    "street": normalized_address,
+                    "city": normalized_locality,
+                    "state_district": normalized_district,
+                    "state": OSM_ADDRESS_SEARCH_REGION,
+                    "country": OSM_ADDRESS_SEARCH_COUNTRY,
+                }
+            )
+    elif normalized_locality:
+        add_request(
+            {
+                "city": normalized_locality,
+                "county": normalized_district,
+                "state": OSM_ADDRESS_SEARCH_REGION,
+                "country": OSM_ADDRESS_SEARCH_COUNTRY,
+            }
+        )
+        if normalized_district:
+            add_request(
+                {
+                    "city": normalized_locality,
+                    "state_district": normalized_district,
+                    "state": OSM_ADDRESS_SEARCH_REGION,
+                    "country": OSM_ADDRESS_SEARCH_COUNTRY,
+                }
+            )
+
+    for query in build_osm_address_queries(
+        approximate_address,
+        locality=locality,
+        district=district,
+    ):
+        add_request({"q": query})
+
+    return requests
+
+
+def describe_osm_address_search_request(search_params: dict[str, str]) -> str:
+    if search_params.get("q"):
+        return str(search_params["q"])
+    parts = [
+        str(search_params.get("street", "")).strip(),
+        str(search_params.get("city", "")).strip(),
+        str(search_params.get("county", "")).strip() or str(search_params.get("state_district", "")).strip(),
+        str(search_params.get("state", "")).strip(),
+        str(search_params.get("country", "")).strip(),
+    ]
+    return ", ".join(part for part in parts if part)
+
+
+def osm_address_search_cache_path(search_params: dict[str, str]) -> Path:
+    cache_key = json.dumps(search_params, ensure_ascii=False, sort_keys=True)
+    digest = hashlib.sha1(cache_key.encode("utf-8")).hexdigest()
+    return OSM_ADDRESS_SEARCH_CACHE_DIR / digest[:2] / f"{digest}.json"
+
+
+def detect_osm_result_locality(address: dict[str, object]) -> str:
+    for key in ("city", "town", "village", "hamlet", "municipality", "suburb", "quarter"):
+        value = str(address.get(key, "")).strip()
+        if value:
+            return value
+    return ""
+
+
+def detect_osm_result_district(address: dict[str, object], display_name: str, fallback: str = "") -> str:
+    haystacks = [
+        str(address.get("county", "")).strip(),
+        str(address.get("city_district", "")).strip(),
+        str(address.get("municipality", "")).strip(),
+        str(display_name or "").strip(),
+    ]
+    for district_name in DISTRICTS:
+        normalized_district = district_name.casefold()
+        for haystack in haystacks:
+            normalized_haystack = haystack.casefold()
+            if normalized_haystack and (
+                normalized_district in normalized_haystack or normalized_haystack in normalized_district
+            ):
+                return district_name
+    return fallback
+
+
+def build_osm_result_address_line(address: dict[str, object], display_name: str) -> str:
+    road = str(address.get("road", "")).strip()
+    house_number = str(address.get("house_number", "")).strip()
+    pedestrian = str(address.get("pedestrian", "")).strip()
+    square = str(address.get("square", "")).strip()
+    place = road or pedestrian or square
+    if place and house_number:
+        return f"{place}, {house_number}"
+    if place:
+        return place
+    display_parts = [part.strip() for part in str(display_name or "").split(",") if part.strip()]
+    return ", ".join(display_parts[:2]) if display_parts else ""
+
+
+def score_osm_text_match(expected: str, candidate: str) -> float:
+    expected_key = normalize_lookup_key(expected)
+    candidate_key = normalize_lookup_key(candidate)
+    if not expected_key or not candidate_key:
+        return 0.0
+    if expected_key == candidate_key:
+        return 1.0
+    if expected_key in candidate_key or candidate_key in expected_key:
+        return 0.92
+    return SequenceMatcher(None, expected_key, candidate_key).ratio()
+
+
+def rank_osm_address_results(
+    results: list[dict[str, object]],
+    *,
+    expected_address: str = "",
+    expected_locality: str = "",
+    expected_district: str = "",
+) -> list[dict[str, object]]:
+    if not results:
+        return []
+
+    scored_results: list[tuple[float, dict[str, object]]] = []
+    for item in results:
+        address = item.get("address") if isinstance(item.get("address"), dict) else {}
+        display_name = str(item.get("display_name", "")).strip()
+        locality = detect_osm_result_locality(address)
+        district = detect_osm_result_district(address, display_name, fallback="")
+        address_line = build_osm_result_address_line(address, display_name)
+        score = 0.0
+        if expected_address:
+            score += score_osm_text_match(expected_address, address_line or display_name) * 4.0
+        if expected_locality:
+            score += score_osm_text_match(expected_locality, locality or display_name) * 3.0
+        if expected_district:
+            score += score_osm_text_match(expected_district, district or display_name) * 1.5
+        scored_results.append((score, item))
+
+    scored_results.sort(
+        key=lambda pair: (
+            -pair[0],
+            str(pair[1].get("display_name", "")),
+        )
+    )
+    return [item for _, item in scored_results]
+
+
+def load_cached_osm_address_results(search_params: dict[str, str]) -> list[dict[str, object]] | None:
+    cache_path = osm_address_search_cache_path(search_params)
+    if not cache_path.exists():
+        return None
+    age = time.time() - cache_path.stat().st_mtime
+    if age > OSM_ADDRESS_SEARCH_CACHE_MAX_AGE:
+        return None
+    try:
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, list) else None
+
+
+def save_cached_osm_address_results(search_params: dict[str, str], results: list[dict[str, object]]) -> None:
+    cache_path = osm_address_search_cache_path(search_params)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(results, ensure_ascii=False), encoding="utf-8")
+
+
+def fetch_osm_address_results(search_params: dict[str, str]) -> list[dict[str, object]]:
+    cached_results = load_cached_osm_address_results(search_params)
+    if cached_results is not None:
+        return cached_results
+
+    bounds = list(get_map_bundle().get("bounds", []))
+    if len(bounds) != 4:
+        raise RuntimeError("map_bounds_unavailable")
+    min_lon, min_lat, max_lon, max_lat = bounds
+    params = {
+        "format": "jsonv2",
+        "limit": str(OSM_ADDRESS_SEARCH_LIMIT),
+        "addressdetails": "1",
+        "countrycodes": "ru",
+        "viewbox": f"{min_lon},{max_lat},{max_lon},{min_lat}",
+        "bounded": "1",
+        "accept-language": "ru",
+    }
+    params.update(search_params)
+    upstream_url = f"{OSM_ADDRESS_SEARCH_URL}?{urllib.parse.urlencode(params)}"
+    upstream_request = urllib.request.Request(
+        upstream_url,
+        headers={
+            "User-Agent": f"EAOMapAddressSearch/1.0 (+{request.host_url.rstrip('/')})",
+            "Accept": "application/json",
+            "Accept-Language": "ru",
+            "Connection": "close",
+        },
+    )
+
+    for attempt in range(1, OSM_ADDRESS_SEARCH_RETRY_ATTEMPTS + 1):
+        try:
+            global _osm_address_search_last_requested_at
+            with _osm_address_search_lock:
+                wait_seconds = OSM_ADDRESS_SEARCH_MIN_INTERVAL - (
+                    time.monotonic() - _osm_address_search_last_requested_at
+                )
+                if wait_seconds > 0:
+                    time.sleep(wait_seconds)
+                _osm_address_search_last_requested_at = time.monotonic()
+
+            with urllib.request.urlopen(upstream_request, timeout=OSM_ADDRESS_SEARCH_TIMEOUT) as upstream_response:
+                payload = json.loads(upstream_response.read().decode("utf-8"))
+                results = payload if isinstance(payload, list) else []
+                save_cached_osm_address_results(search_params, results)
+                return results
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionResetError, http.client.HTTPException) as exc:
+            if attempt < OSM_ADDRESS_SEARCH_RETRY_ATTEMPTS:
+                time.sleep(OSM_ADDRESS_SEARCH_RETRY_DELAY * attempt)
+                continue
+            raise RuntimeError("osm_address_search_failed") from exc
+
+
+def format_osm_address_result(
+    item: dict[str, object],
+    *,
+    fallback_district: str = "",
+) -> dict[str, object] | None:
+    try:
+        latitude = float(item.get("lat") or 0.0)
+        longitude = float(item.get("lon") or 0.0)
+    except (TypeError, ValueError):
+        return None
+
+    if not (-90.0 <= latitude <= 90.0 and -180.0 <= longitude <= 180.0):
+        return None
+
+    address = item.get("address") if isinstance(item.get("address"), dict) else {}
+    display_name = str(item.get("display_name", "")).strip()
+    locality = detect_osm_result_locality(address)
+    district = detect_osm_result_district(address, display_name, fallback=fallback_district)
+    address_line = build_osm_result_address_line(address, display_name)
+    if address_line and locality and locality.casefold() not in address_line.casefold():
+        display_value = f"{address_line}, {locality}"
+    else:
+        display_value = address_line or locality or display_name
+    title = display_value or display_name or "Адрес из OSM"
+
+    return {
+        "source": "osm",
+        "title": title,
+        "displayValue": display_value or title,
+        "approximateAddress": address_line or display_value or title,
+        "meta": display_name or title,
+        "badge": "OSM",
+        "latitude": latitude,
+        "longitude": longitude,
+        "locality": locality,
+        "district": district,
+        "hint": f"Точная точка взята из OSM: «{title}».",
+    }
+
+
 def create_app() -> Flask:
     dev_mode = is_dev_mode()
     app = Flask(__name__, template_folder="templates", static_folder="static")
@@ -290,6 +957,9 @@ def create_app() -> Flask:
         SEND_FILE_MAX_AGE_DEFAULT=0 if dev_mode else None,
     )
     app.jinja_env.auto_reload = dev_mode
+    app.json.ensure_ascii = False
+    app.json.compact = True
+    app.json.sort_keys = False
     initialize_database()
 
     @app.context_processor
@@ -320,7 +990,17 @@ def create_app() -> Flask:
 
     @app.after_request
     def disable_cache_in_dev(response):
-        if not dev_mode or request.method != "GET":
+        if (
+            not dev_mode
+            or request.method != "GET"
+            or request.endpoint in {
+                "osm_tile_proxy",
+                "npm_asset_proxy",
+                "demo_photo_asset",
+                "public_objects",
+                "public_map_bundle",
+            }
+        ):
             return response
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
@@ -335,30 +1015,185 @@ def create_app() -> Flask:
     def favicon() -> object:
         return Response(status=204)
 
+    @app.get("/npm/<path:resource>")
+    def npm_asset_proxy(resource: str) -> object:
+        if not is_allowed_npm_proxy_resource(resource):
+            return Response(status=404)
+
+        cache_path = npm_proxy_cache_path(resource)
+        if cache_path is None:
+            return Response(status=404)
+
+        if cache_path.exists():
+            response = Response(cache_path.read_bytes())
+            response.headers["Content-Type"] = npm_proxy_content_type(resource)
+            response.headers["Cache-Control"] = f"public, max-age={NPM_PROXY_CACHE_MAX_AGE}, immutable"
+            return response
+
+        upstream_url = f"{NPM_PROXY_BASE_URL}{resource.lstrip('/')}"
+        upstream_request = urllib.request.Request(
+            upstream_url,
+            headers={
+                "User-Agent": f"EAOMapAssetProxy/1.0 (+{request.host_url.rstrip('/')})",
+                "Accept": "text/css,application/javascript,text/javascript,*/*;q=0.8",
+                "Connection": "close",
+            },
+        )
+
+        for attempt in range(1, NPM_PROXY_RETRY_ATTEMPTS + 1):
+            try:
+                with urllib.request.urlopen(upstream_request, timeout=NPM_PROXY_TIMEOUT) as upstream_response:
+                    payload = upstream_response.read()
+                    cache_path.parent.mkdir(parents=True, exist_ok=True)
+                    cache_path.write_bytes(payload)
+                    response = Response(payload)
+                    response.headers["Content-Type"] = npm_proxy_content_type(
+                        resource,
+                        upstream_response.headers.get("Content-Type"),
+                    )
+                    response.headers["Cache-Control"] = upstream_response.headers.get(
+                        "Cache-Control",
+                        f"public, max-age={NPM_PROXY_CACHE_MAX_AGE}, immutable",
+                    )
+                    return response
+            except urllib.error.HTTPError as exc:
+                return Response(status=exc.code if exc.code == 404 else 502)
+            except (
+                urllib.error.URLError,
+                TimeoutError,
+                ConnectionResetError,
+                http.client.HTTPException,
+            ) as exc:
+                if attempt < NPM_PROXY_RETRY_ATTEMPTS:
+                    time.sleep(NPM_PROXY_RETRY_DELAY * attempt)
+                    continue
+                current_app.logger.warning(
+                    "NPM asset proxy failed for %s after %s attempts: %s",
+                    upstream_url,
+                    attempt,
+                    exc,
+                )
+                return Response(status=502)
+
+    @app.get("/api/map-tiles/osm/<int:z>/<int:x>/<int:y>.png")
+    def osm_tile_proxy(z: int, x: int, y: int) -> object:
+        if z < 0 or z > OSM_TILE_PROXY_MAX_Z:
+            return Response(status=404)
+
+        tile_count = 1 << z
+        if y < 0 or y >= tile_count:
+            return Response(status=404)
+
+        x = x % tile_count
+        upstream_url = OSM_TILE_PROXY_TEMPLATE.format(z=z, x=x, y=y)
+        upstream_request = urllib.request.Request(
+            upstream_url,
+            headers={
+                "User-Agent": f"EAOMapTileProxy/1.0 (+{request.host_url.rstrip('/')})",
+                "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                "Connection": "close",
+            },
+        )
+
+        transient_errors = (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionResetError,
+            http.client.HTTPException,
+        )
+
+        for attempt in range(1, OSM_TILE_PROXY_RETRY_ATTEMPTS + 1):
+            try:
+                with urllib.request.urlopen(upstream_request, timeout=OSM_TILE_PROXY_TIMEOUT) as upstream_response:
+                    response = Response(
+                        upstream_response.read(),
+                        mimetype=upstream_response.headers.get_content_type() or "image/png",
+                    )
+                    response.headers["Cache-Control"] = upstream_response.headers.get(
+                        "Cache-Control",
+                        f"public, max-age={OSM_TILE_CACHE_MAX_AGE}",
+                    )
+                    for header_name in ("ETag", "Last-Modified", "Expires"):
+                        header_value = upstream_response.headers.get(header_name)
+                        if header_value:
+                            response.headers[header_name] = header_value
+                    return response
+            except urllib.error.HTTPError as exc:
+                return Response(status=exc.code if exc.code == 404 else 502)
+            except transient_errors as exc:
+                if attempt < OSM_TILE_PROXY_RETRY_ATTEMPTS:
+                    time.sleep(OSM_TILE_PROXY_RETRY_DELAY * attempt)
+                    continue
+                current_app.logger.warning(
+                    "OSM tile proxy failed for %s after %s attempts: %s",
+                    upstream_url,
+                    attempt,
+                    exc,
+                )
+                return Response(status=502)
+
     @app.get("/eao_snapshot.svg")
     def map_snapshot() -> object:
         ensure_map_snapshot()
         return send_file(SVG_PATH, mimetype="image/svg+xml", max_age=0)
 
+    @app.get("/api/demo-photo/<path:photo_key>.svg")
+    def demo_photo_asset(photo_key: str) -> object:
+        normalized_key = str(photo_key or "").strip().replace("\\", "/").strip("/")
+        if not normalized_key:
+            return Response(status=404)
+
+        digest = hashlib.sha1(normalized_key.encode("utf-8")).hexdigest()
+        accent = f"#{digest[:6]}"
+        accent_soft = f"#{digest[6:12]}"
+        accent_warm = f"#{digest[12:18]}"
+        safe_label = html.escape(normalized_key.replace("-", " ").upper()[:48])
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 860" role="img" aria-label="Демо-фото объекта">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="{accent}"/>
+      <stop offset="55%" stop-color="{accent_soft}"/>
+      <stop offset="100%" stop-color="{accent_warm}"/>
+    </linearGradient>
+    <pattern id="grid" width="72" height="72" patternUnits="userSpaceOnUse">
+      <path d="M72 0H0V72" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="860" fill="url(#bg)"/>
+  <rect width="1280" height="860" fill="url(#grid)"/>
+  <circle cx="214" cy="180" r="140" fill="rgba(255,255,255,0.10)"/>
+  <circle cx="1080" cy="148" r="168" fill="rgba(255,255,255,0.08)"/>
+  <circle cx="1120" cy="700" r="216" fill="rgba(255,255,255,0.10)"/>
+  <path d="M0 640C160 560 280 574 420 628C560 682 690 726 850 680C1010 634 1120 560 1280 590V860H0Z" fill="rgba(255,255,255,0.16)"/>
+  <rect x="68" y="68" width="1144" height="724" rx="34" fill="rgba(9,18,27,0.18)" stroke="rgba(255,255,255,0.28)"/>
+  <text x="104" y="160" fill="white" font-size="42" font-weight="700" font-family="'Segoe UI', Tahoma, sans-serif">EAO MAP</text>
+  <text x="104" y="220" fill="rgba(255,255,255,0.92)" font-size="76" font-weight="800" font-family="'Segoe UI', Tahoma, sans-serif">Демо-фото объекта</text>
+  <text x="104" y="288" fill="rgba(255,255,255,0.82)" font-size="28" font-weight="500" font-family="'Segoe UI', Tahoma, sans-serif">Локальная заглушка без внешних CDN и фотосервисов</text>
+  <text x="104" y="740" fill="rgba(255,255,255,0.74)" font-size="24" font-weight="600" font-family="'Segoe UI', Tahoma, sans-serif">{safe_label}</text>
+</svg>"""
+        response = Response(svg, mimetype="image/svg+xml")
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
     @app.get("/api/public/objects")
     def public_objects() -> object:
         response = jsonify({
-            "objects": resolve_object_coordinates(list_public_objects()),
+            "objects": list_public_object_summaries(),
             "categories": list_categories(),
         })
-        response.headers["Cache-Control"] = "no-store"
+        response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"
         return response
 
     @app.get("/api/public/map")
     def public_map_bundle() -> object:
-        response = jsonify(get_map_bundle())
-        response.headers["Cache-Control"] = "no-store"
+        response = Response(get_map_bundle_json(), mimetype="application/json")
+        response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
         return response
 
     @app.get("/api/public/objects/<int:object_id>")
     def public_object_detail(object_id: int) -> object:
         feedback_client_token, created_client_token = ensure_feedback_client_token()
-        detail = resolve_single_object_coordinates(get_object(object_id, with_frontend_id=True))
+        detail = get_object(object_id, with_frontend_id=True)
         if not detail:
             return jsonify({"error": "object_not_found"}), 404
         feedback = get_public_object_feedback(
@@ -463,6 +1298,118 @@ def create_app() -> Flask:
         )
         flash("Вход выполнен.", "success")
         return redirect(url_for("admin_monitoring"))
+
+    @app.post("/api/admin/object-location/approximate")
+    def admin_object_location_approximate() -> object:
+        if not current_admin():
+            return jsonify({"error": "unauthorized"}), 401
+        payload = request.get_json(silent=True) or {}
+        district = str(payload.get("district", "")).strip()
+        locality = str(payload.get("locality", "")).strip()
+        approximate_address = str(payload.get("approximate_address", "")).strip()
+        item = {
+            "db_id": payload.get("db_id"),
+            "name": str(payload.get("name", "")).strip(),
+            "category": str(payload.get("category", "")).strip(),
+            "district": district,
+            "locality": locality,
+            "approximate_address": approximate_address,
+        }
+        if district not in DISTRICTS:
+            return jsonify({"error": "invalid_district"}), 400
+        if not locality and not approximate_address:
+            return jsonify({"error": "missing_location_hint"}), 400
+
+        resolved = resolve_approximate_object_position(item)
+        if not resolved:
+            return jsonify({"error": "location_not_resolved"}), 404
+
+        source = str(resolved.get("coordinate_source", "")).strip()
+        reference_name = str(resolved.get("reference_name", "")).strip()
+        if source == "approximate_address":
+            hint = f"Точка выставлена приблизительно рядом с «{reference_name or locality or district}» по указанному ориентиру."
+        elif source == "locality_area":
+            hint = f"Точка выставлена в пределах населённого пункта «{reference_name or locality}»."
+        else:
+            hint = f"Точка выставлена приблизительно в пределах муниципалитета «{reference_name or district}»."
+
+        return jsonify(
+            {
+                "latitude": resolved["latitude"],
+                "longitude": resolved["longitude"],
+                "coordinate_source": source,
+                "reference_name": reference_name,
+                "hint": hint,
+            }
+        )
+
+    @app.post("/api/admin/object-location/search")
+    def admin_object_location_search() -> object:
+        if not current_admin():
+            return jsonify({"error": "unauthorized"}), 401
+
+        payload = request.get_json(silent=True) or {}
+        district = str(payload.get("district", "")).strip()
+        locality = str(payload.get("locality", "")).strip()
+        approximate_address = str(payload.get("approximate_address", "")).strip()
+        if district and district not in DISTRICTS:
+            return jsonify({"error": "invalid_district"}), 400
+        if not locality and not approximate_address:
+            return jsonify({"error": "missing_location_hint"}), 400
+        resolved_terms = resolve_osm_address_search_terms(approximate_address, locality=locality)
+
+        search_requests = build_osm_address_search_requests(
+            approximate_address,
+            locality=locality,
+            district=district,
+        )
+        if not search_requests:
+            return jsonify({"error": "missing_query"}), 400
+
+        selected_query = describe_osm_address_search_request(search_requests[0])
+        results: list[dict[str, object]] = []
+        had_successful_response = False
+        network_error: Exception | None = None
+
+        for search_request in search_requests:
+            selected_query = describe_osm_address_search_request(search_request)
+            try:
+                raw_results = fetch_osm_address_results(search_request)
+            except urllib.error.HTTPError as exc:
+                current_app.logger.warning("OSM address search HTTP error for %s: %s", selected_query, exc)
+                network_error = exc
+                break
+            except RuntimeError as exc:
+                current_app.logger.warning("OSM address search network error for %s", selected_query)
+                network_error = exc
+                break
+
+            had_successful_response = True
+            ranked_results = rank_osm_address_results(
+                [
+                    item
+                    for item in raw_results
+                    if isinstance(item, dict)
+                ],
+                expected_address=resolved_terms["address"] or approximate_address,
+                expected_locality=resolved_terms["locality"] or locality,
+                expected_district=district,
+            )
+            results = [
+                formatted
+                for formatted in (
+                    format_osm_address_result(item, fallback_district=district)
+                    for item in ranked_results
+                )
+                if formatted
+            ]
+            if results:
+                break
+
+        if not results and network_error and not had_successful_response:
+            return jsonify({"error": "osm_address_search_failed"}), 502
+
+        return jsonify({"query": selected_query, "results": results})
 
     @app.post("/admin/logout")
     @login_required
@@ -998,6 +1945,7 @@ def object_to_csv_row(item: dict[str, object]) -> dict[str, object]:
             "updated_at": item.get("updated_at", ""),
             "budget": item.get("budget", ""),
             "risk": item.get("risk", ""),
+            "approximate_address": item.get("approximate_address", ""),
             "tags": "; ".join(str(tag).strip() for tag in list(item.get("tags", []) or []) if str(tag).strip()),
             "latitude": "" if item.get("latitude") is None else item.get("latitude"),
             "longitude": "" if item.get("longitude") is None else item.get("longitude"),
@@ -1083,6 +2031,7 @@ def parse_object_values(
     category = field_value("category", default_category) or default_category
     district = field_value("district", default_district) or default_district
     locality = field_value("locality")
+    approximate_address = field_value("approximate_address")
     status = field_value("status", default_status) or default_status
     year = field_value("year")
     stage = field_value("stage")
@@ -1170,6 +2119,7 @@ def parse_object_values(
         "updated_at": field_value("updated_at"),
         "budget": field_value("budget"),
         "risk": field_value("risk"),
+        "approximate_address": approximate_address,
         "tags": tags,
         "photos": photos,
         "likes": parse_non_negative_int(values.get("likes", likes_default), "Количество лайков должно быть числом.", likes_default),
@@ -1244,6 +2194,7 @@ def blank_object_form_state() -> dict[str, object]:
         "category": available_categories[0] if available_categories else CATEGORIES[0],
         "district": DISTRICTS[0],
         "locality": "",
+        "approximate_address": "",
         "status": STATUSES[0],
         "year": "2026",
         "stage": "",
@@ -1270,7 +2221,8 @@ def blank_photo_slot() -> dict[str, str]:
 
 
 def object_form_state(item: dict[str, object]) -> dict[str, object]:
-    item = resolve_single_object_coordinates(item) or item
+    if item.get("latitude") is None or item.get("longitude") is None:
+        item = resolve_single_object_coordinates(item) or item
     state = blank_object_form_state()
     state.update(
         {
@@ -1279,6 +2231,7 @@ def object_form_state(item: dict[str, object]) -> dict[str, object]:
             "category": item.get("category", state["category"]),
             "district": item.get("district", DISTRICTS[0]),
             "locality": item.get("locality", ""),
+            "approximate_address": item.get("approximate_address", ""),
             "status": item.get("status", STATUSES[0]),
             "year": item.get("year", ""),
             "stage": item.get("stage", ""),
@@ -1316,6 +2269,7 @@ def object_form_state_from_request(form, object_id: int | None = None) -> dict[s
             "category": str(form.get("category", default_category)).strip() or default_category,
             "district": str(form.get("district", DISTRICTS[0])).strip() or DISTRICTS[0],
             "locality": str(form.get("locality", "")).strip(),
+            "approximate_address": str(form.get("approximate_address", "")).strip(),
             "status": str(form.get("status", STATUSES[0])).strip() or STATUSES[0],
             "year": str(form.get("year", "")).strip(),
             "stage": str(form.get("stage", "")).strip(),

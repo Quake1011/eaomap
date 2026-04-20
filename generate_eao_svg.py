@@ -290,7 +290,7 @@ def build_demo_photo_manifest(
         day = 8 + (index * 7)
         photos.append(
             {
-                "src": f"https://picsum.photos/seed/{seed}-{index + 1}/1280/860",
+                "src": f"/api/demo-photo/{seed}-{index + 1}.svg",
                 "alt": f"{item_name} — {scene}",
                 "caption": f"{scene} · {locality}",
                 "updated_at": f"{day:02d}.{month:02d}.{base_year}",

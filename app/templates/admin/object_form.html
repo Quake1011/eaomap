@@ -3,7 +3,7 @@
 {% block title %}{{ page_title }}{% endblock %}
 
 {% block head_extra %}
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.6.1/ol.css" />
+  <link rel="stylesheet" href="/npm/ol@10.6.1/ol.css" />
 {% endblock %}
 
 {% block content %}
@@ -129,6 +129,27 @@
           <span class="field-label">Теги</span>
           <input class="field-input" type="text" name="tags_text" value="{{ object_data.tags_text }}" placeholder="Через запятую" />
         </label>
+        <label class="field field-wide">
+          <span class="field-label">Приблизительный адрес или ориентир</span>
+          <div class="geo-suggest" id="map-approximate-suggest">
+            <input
+              class="field-input geo-suggest-input"
+              id="map-approximate-address-input"
+              type="text"
+              value="{{ object_data.approximate_address }}"
+              placeholder="Биробиджан, улица, дом, ориентир"
+              autocomplete="off"
+              spellcheck="false"
+              aria-autocomplete="list"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-controls="map-approximate-suggestions"
+            />
+            <input id="map-approximate-address-value" type="hidden" name="approximate_address" value="{{ object_data.approximate_address }}" />
+            <div class="geo-suggest-panel" id="map-approximate-suggestions" role="listbox" hidden></div>
+          </div>
+          <span class="field-hint">Введите адрес и нажмите Enter или кнопку поиска. Админка сначала ищет точный адрес через OSM, а если его нет, ставит черновую точку по локальным данным.</span>
+        </label>
         <label class="field">
           <span class="field-label">Широта</span>
           <input class="field-input" id="map-latitude-input" type="text" name="latitude" value="{{ object_data.latitude }}" />
@@ -141,6 +162,7 @@
           <div class="map-picker-head">
             <span class="field-label">Карта для установки точки</span>
             <div class="map-picker-actions">
+              <button class="button button-inline" id="map-picker-approximate" type="button">Найти в OSM</button>
               <button class="button button-inline" id="map-picker-zoom-in" type="button">Приблизить</button>
               <button class="button button-inline" id="map-picker-zoom-out" type="button">Отдалить</button>
               <button class="button button-inline" id="map-picker-reset" type="button">Сбросить вид</button>
@@ -153,7 +175,8 @@
             data-latitude="{{ object_data.latitude }}"
             data-longitude="{{ object_data.longitude }}"
           ></div>
-          <span class="field-hint">Колесо мыши приближает карту, зажатие перемещает её, клик ставит метку. Вид ограничен территорией ЕАО.</span>
+          <div class="field-hint map-picker-status" id="map-picker-status" aria-live="polite"></div>
+          <span class="field-hint">Колесо мыши приближает карту, зажатие перемещает её, клик ставит метку. Enter или кнопка ищут адрес через OSM и ставят точную точку, а при отсутствии совпадения включают локальный черновой режим.</span>
         </div>
       </div>
     </section>
@@ -214,5 +237,6 @@
 {% endblock %}
 
 {% block scripts %}
+  <script src="/npm/ol@10.6.1/dist/ol.js"></script>
   <script type="module" src="{{ url_for('static', filename='admin/object-form-osm.js') }}"></script>
 {% endblock %}
