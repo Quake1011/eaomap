@@ -17,6 +17,7 @@ const state = {
   stepId: "bundle",
   isError: false,
   initialized: false,
+  running: false,
   rafId: 0,
   width: 0,
   height: 0,
@@ -40,8 +41,8 @@ const state = {
   },
 };
 
-const BALL_COUNT = 14;
-const GRID_STEP = 6;
+const BALL_COUNT = 10;
+const GRID_STEP = 10;
 const ISO = 1;
 const MAX_BALL_SPEED = 2.9;
 
@@ -134,7 +135,7 @@ function resize() {
   const rect = refs.scene.getBoundingClientRect();
   state.width = rect.width;
   state.height = rect.height;
-  state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+  state.dpr = Math.min(window.devicePixelRatio || 1, 1.35);
 
   refs.canvas.width = Math.floor(state.width * state.dpr);
   refs.canvas.height = Math.floor(state.height * state.dpr);
@@ -595,7 +596,7 @@ function drawHighlights() {
 }
 
 function tick() {
-  if (!state.ctx) {
+  if (!state.ctx || !state.running) {
     return;
   }
 
@@ -627,6 +628,22 @@ function tick() {
   state.rafId = requestAnimationFrame(tick);
 }
 
+function startLoop() {
+  if (!state.ctx || state.running || document.hidden) {
+    return;
+  }
+  state.running = true;
+  state.rafId = requestAnimationFrame(tick);
+}
+
+function stopLoop() {
+  state.running = false;
+  if (state.rafId) {
+    cancelAnimationFrame(state.rafId);
+    state.rafId = 0;
+  }
+}
+
 function resolveTitle({ title, detail, stepId, isError }) {
   if (isError) {
     return title || detail || "Не удалось загрузить карту";
@@ -644,6 +661,7 @@ function setTitle(nextTitle) {
 function showOverlay() {
   refs.overlay?.classList.remove("is-hidden");
   refs.overlay?.classList.toggle("is-error", state.isError);
+  startLoop();
 }
 
 function boot() {
@@ -666,11 +684,20 @@ function boot() {
   state.initialized = true;
   initScene();
   window.addEventListener("resize", initScene);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopLoop();
+      return;
+    }
+    if (!refs.overlay?.classList.contains("is-hidden")) {
+      startLoop();
+    }
+  });
   refs.scene.addEventListener("pointerenter", handlePointerEnter);
   refs.scene.addEventListener("pointermove", handlePointerMove);
   refs.scene.addEventListener("pointerdown", handlePointerEnter);
   refs.scene.addEventListener("pointerleave", handlePointerLeave);
-  tick();
+  startLoop();
 }
 
 function setState({ title = "", detail = "", isError = false, stepId = state.stepId } = {}) {
@@ -685,6 +712,7 @@ function setState({ title = "", detail = "", isError = false, stepId = state.ste
 function hide() {
   refs.overlay?.classList.remove("is-error");
   refs.overlay?.classList.add("is-hidden");
+  stopLoop();
 }
 
 window.EAOLoadingScreen = {

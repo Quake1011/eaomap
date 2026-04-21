@@ -1472,25 +1472,32 @@ function renderCards(items = getVisibleCollections().cards) {
     return;
   }
 
-  const chunkSize = items.length > 180 ? 36 : 72;
-  const appendChunk = (startIndex) => {
+  let nextIndex = 0;
+  const appendChunk = () => {
     if (renderToken !== state.cardsRenderToken) {
       return;
     }
     const fragment = document.createDocumentFragment();
-    const finishIndex = Math.min(items.length, startIndex + chunkSize);
-    for (let index = startIndex; index < finishIndex; index += 1) {
-      fragment.appendChild(buildObjectCardFragment(items[index]));
+    const frameBudgetMs = items.length > 320 ? 4.5 : 6.5;
+    const frameStart = performance.now();
+    let processed = 0;
+    while (
+      nextIndex < items.length
+      && (processed < 12 || (performance.now() - frameStart) < frameBudgetMs)
+    ) {
+      fragment.appendChild(buildObjectCardFragment(items[nextIndex]));
+      nextIndex += 1;
+      processed += 1;
     }
     refs.cardsList.appendChild(fragment);
-    if (finishIndex < items.length) {
-      state.cardsRenderFrame = requestAnimationFrame(() => appendChunk(finishIndex));
+    if (nextIndex < items.length) {
+      state.cardsRenderFrame = requestAnimationFrame(appendChunk);
     } else {
       state.cardsRenderFrame = 0;
     }
   };
 
-  appendChunk(0);
+  appendChunk();
 }
 
 function ensureObjectHoverPreview() {
@@ -2483,20 +2490,44 @@ function bindMapClickHandler() {
 }
 
 function bindMapHoverHandler() {
-  state.map.on("pointermove", (event) => {
-    if (event.dragging) {
-      hideObjectHoverPreview();
-      setHoverDistrict(null);
-      refs.mapContainer.style.cursor = "";
-      return;
-    }
-    const districtName = getDistrictNameAtPixel(event.pixel);
-    setHoverDistrict(districtName);
-    refs.mapContainer.style.cursor = districtName ? "pointer" : "";
-  });
-  state.map.getViewport().addEventListener("pointerleave", () => {
+  let hoverFrame = 0;
+  let pendingPixel = null;
+  let pendingDragging = false;
+
+  const clearHoverState = () => {
     setHoverDistrict(null);
     refs.mapContainer.style.cursor = "";
+  };
+
+  const flushHover = () => {
+    hoverFrame = 0;
+    if (pendingDragging || !pendingPixel) {
+      clearHoverState();
+      return;
+    }
+    const districtName = getDistrictNameAtPixel(pendingPixel);
+    setHoverDistrict(districtName);
+    refs.mapContainer.style.cursor = districtName ? "pointer" : "";
+  };
+
+  state.map.on("pointermove", (event) => {
+    pendingDragging = Boolean(event.dragging);
+    pendingPixel = pendingDragging ? null : event.pixel;
+    if (pendingDragging) {
+      hideObjectHoverPreview();
+    }
+    if (!hoverFrame) {
+      hoverFrame = requestAnimationFrame(flushHover);
+    }
+  });
+  state.map.getViewport().addEventListener("pointerleave", () => {
+    pendingPixel = null;
+    pendingDragging = false;
+    if (hoverFrame) {
+      cancelAnimationFrame(hoverFrame);
+      hoverFrame = 0;
+    }
+    clearHoverState();
   });
 }
 
@@ -2520,9 +2551,9 @@ function initMap(bundle) {
     source: new VectorSource({ features: [buildMaskFeature(bundle.region)] }),
     style: MASK_LAYER_STYLE,
     zIndex: 10,
-    renderBuffer: 256,
-    updateWhileAnimating: true,
-    updateWhileInteracting: true,
+    renderBuffer: 96,
+    updateWhileAnimating: false,
+    updateWhileInteracting: false,
   });
   state.districtLayer = new VectorLayer({
     source: new VectorSource({ features: districtFeatures }),
@@ -2538,9 +2569,9 @@ function initMap(bundle) {
       }
       return leftName.localeCompare(rightName, "ru", { sensitivity: "base" });
     },
-    renderBuffer: 256,
-    updateWhileAnimating: true,
-    updateWhileInteracting: true,
+    renderBuffer: 96,
+    updateWhileAnimating: false,
+    updateWhileInteracting: false,
   });
 
   state.view = new View({
@@ -2794,7 +2825,8 @@ async function init() {
       false,
       "ui",
     );
-    renderFilteredState();
+    const deferHomeDecorations = !state.initialDistrict.trim() && state.initialObjectId <= 0;
+    renderFilteredState(deferHomeDecorations ? { charts: false, markers: false } : undefined);
     setMapState("Показана общая карта области");
 
     const initialDistrict = state.initialDistrict.trim();
@@ -2814,6 +2846,11 @@ async function init() {
       }
     }
     hideAppLoadingState();
+    if (deferHomeDecorations) {
+      void waitForBrowserPaint(1).then(() => {
+        renderFilteredState({ cards: false });
+      });
+    }
   } catch (error) {
     console.error(error);
     setAppLoadingState(
