@@ -16,6 +16,11 @@ const defaultControls =
     ? ol.control.defaults
     : ol.control?.defaults?.defaults;
 
+const defaultInteractions =
+  typeof ol.interaction?.defaults === "function"
+    ? ol.interaction.defaults
+    : ol.interaction?.defaults?.defaults;
+
 const {
   Map: OlMap,
   View,
@@ -212,12 +217,15 @@ const state = {
   modalLightboxOpen: false,
   modalLightboxScrollFrame: 0,
   modalLightboxWheelTick: 0,
+  lastFocusedElement: null,
   feedbackBusy: false,
   homeExtent: null,
   homeCenter: null,
   homeZoom: 0,
   resizeFrame: 0,
+  resizeRetryTimer: 0,
   currentFitTarget: "home",
+  isMobileViewport: null,
   initialDistrict: new URLSearchParams(window.location.search).get("district") || "",
   initialObjectId: Number(new URLSearchParams(window.location.search).get("object") || 0),
 };
@@ -251,6 +259,7 @@ const refs = {
   legendToggle: document.getElementById("legend-toggle"),
   filtersRestore: document.getElementById("filters-restore"),
   legendRestore: document.getElementById("legend-restore"),
+  mobilePanelMenu: document.getElementById("mobile-panel-menu"),
   searchInput: document.getElementById("search-input"),
   categorySelect: document.getElementById("category-select"),
   statusSelect: document.getElementById("status-select"),
@@ -1237,14 +1246,15 @@ function buildMaskFeature(regionFeature) {
 }
 
 function fitHome(animate = false) {
-  if (!state.map || !state.homeExtent) {
+  if (!state.map || !state.homeExtent || !hasRenderableMapViewport()) {
     return;
   }
   state.currentFitTarget = "home";
+  const { padding, maxZoom } = getHomeFitOptions();
   state.view.fit(state.homeExtent, {
-    padding: [22, 22, 22, 22],
+    padding,
     duration: animate ? 220 : 0,
-    maxZoom: 9.7,
+    maxZoom,
   });
   window.setTimeout(() => {
     rememberHomeView();
@@ -1252,11 +1262,121 @@ function fitHome(animate = false) {
   }, animate ? 240 : 0);
 }
 
+function getMapViewportSize() {
+  const width = Math.round(
+    refs.mapContainer?.clientWidth
+    || state.map?.getSize?.()?.[0]
+    || 0,
+  );
+  const height = Math.round(
+    refs.mapContainer?.clientHeight
+    || state.map?.getSize?.()?.[1]
+    || 0,
+  );
+  return { width, height };
+}
+
+function hasRenderableMapViewport() {
+  const { width, height } = getMapViewportSize();
+  return width >= 24 && height >= 24;
+}
+
+function getVisibleOverlayRect(element) {
+  if (!(element instanceof HTMLElement) || element.classList.contains("is-hidden")) {
+    return null;
+  }
+  const rect = element.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) {
+    return null;
+  }
+  const styles = window.getComputedStyle(element);
+  if (
+    styles.display === "none"
+    || styles.visibility === "hidden"
+    || styles.pointerEvents === "none"
+    || Number.parseFloat(styles.opacity || "1") === 0
+  ) {
+    return null;
+  }
+  return rect;
+}
+
+function getResponsiveFitPadding(basePadding = [22, 22, 22, 22]) {
+  const safePadding = Array.isArray(basePadding) && basePadding.length === 4
+    ? basePadding.map((value) => Math.max(0, Math.round(Number(value) || 0)))
+    : [22, 22, 22, 22];
+  if (window.innerWidth > 960) {
+    return safePadding;
+  }
+
+  const mapRect = refs.mapContainer?.getBoundingClientRect?.();
+  if (!mapRect || mapRect.width < 1 || mapRect.height < 1) {
+    return [
+      Math.max(safePadding[0], 8),
+      Math.max(safePadding[1], 8),
+      Math.max(safePadding[2], 96),
+      Math.max(safePadding[3], 8),
+    ];
+  }
+
+  const padding = {
+    top: Math.max(safePadding[0], 8),
+    right: Math.max(safePadding[1], 8),
+    bottom: Math.max(safePadding[2], 96),
+    left: Math.max(safePadding[3], 8),
+  };
+
+  const filtersRect = refs.filtersPanel?.classList.contains("is-open")
+    ? getVisibleOverlayRect(refs.filtersPanel)
+    : null;
+  const legendRect = refs.legendPanel?.classList.contains("is-open")
+    ? getVisibleOverlayRect(refs.legendPanel)
+    : null;
+  const mobileSheetRect = filtersRect || legendRect;
+  if (mobileSheetRect) {
+    padding.bottom = Math.max(padding.bottom, Math.round(mapRect.bottom - mobileSheetRect.top) + 12);
+    padding.left = Math.max(padding.left, 16);
+    padding.right = Math.max(padding.right, 16);
+  }
+
+  const resetRect = getVisibleOverlayRect(refs.mapResetButton);
+  if (resetRect) {
+    padding.bottom = Math.max(padding.bottom, Math.round(mapRect.bottom - resetRect.top) + 12);
+    padding.left = Math.max(padding.left, Math.round(resetRect.right - mapRect.left) + 12);
+  }
+
+  const stateRect = getVisibleOverlayRect(refs.mapState);
+  if (stateRect) {
+    padding.bottom = Math.max(padding.bottom, Math.round(mapRect.bottom - stateRect.top) + 12);
+    padding.right = Math.max(padding.right, Math.round(mapRect.right - stateRect.left) + 12);
+  }
+
+  const mobileMenuRect = getVisibleOverlayRect(refs.mobilePanelMenu);
+  if (mobileMenuRect) {
+    padding.bottom = Math.max(padding.bottom, Math.round(mapRect.bottom - mobileMenuRect.top) + 12);
+  }
+
+  return [padding.top, padding.right, padding.bottom, padding.left];
+}
+
+function getHomeFitOptions() {
+  const { width } = getMapViewportSize();
+  const padding = getResponsiveFitPadding([22, 22, 22, 22]);
+  let maxZoom = 9.7;
+  if (window.innerWidth <= 960) {
+    if (width <= 390) {
+      maxZoom = 7.72;
+    } else if (width <= 430) {
+      maxZoom = 7.96;
+    } else {
+      maxZoom = 8.28;
+    }
+  }
+  return { padding, maxZoom };
+}
+
 function getDistrictFitOptions(feature) {
-  const mapSize = state.map?.getSize?.() || [
-    refs.mapContainer?.clientWidth || 0,
-    refs.mapContainer?.clientHeight || 0,
-  ];
+  const mapSize = state.map?.getSize?.() || Object.values(getMapViewportSize());
   const viewportWidth = Math.max(320, Number(mapSize[0]) || 0);
   const viewportHeight = Math.max(240, Number(mapSize[1]) || 0);
   const verticalPadding = Math.max(8, Math.min(16, Math.round(viewportHeight * 0.018)));
@@ -1285,8 +1405,12 @@ function getDistrictFitOptions(feature) {
     maxZoom = 11.9;
   }
 
+  if (window.innerWidth <= 960) {
+    maxZoom = Math.min(maxZoom, viewportWidth <= 430 ? 10.2 : 10.7);
+  }
+
   return {
-    padding: [verticalPadding, horizontalPadding, verticalPadding, horizontalPadding],
+    padding: getResponsiveFitPadding([verticalPadding, horizontalPadding, verticalPadding, horizontalPadding]),
     maxZoom,
   };
 }
@@ -1295,6 +1419,9 @@ function fitDistrict(district, animate = true) {
   const feature = getDistrictFeature(district);
   if (!feature) {
     fitHome(animate);
+    return;
+  }
+  if (!hasRenderableMapViewport()) {
     return;
   }
   state.currentFitTarget = `district:${district}`;
@@ -1310,13 +1437,14 @@ function fitDistrict(district, animate = true) {
 
 function fitObject(item, animate = true) {
   const position = getObjectPosition(item);
-  if (!position) {
+  if (!position || !hasRenderableMapViewport()) {
     return false;
   }
   state.currentFitTarget = `object:${getObjectId(item)}`;
+  const objectZoom = window.innerWidth <= 960 ? 11.4 : 12.6;
   state.view.animate({
     center: fromLonLat(position),
-    zoom: 12.6,
+    zoom: objectZoom,
     duration: animate ? 220 : 0,
   });
   window.setTimeout(renderResetButton, animate ? 240 : 0);
@@ -1332,6 +1460,9 @@ function renderResetButton() {
   const distance = center ? Math.hypot(center[0] - state.homeCenter[0], center[1] - state.homeCenter[1]) : 0;
   const movedFromHome = distance > 1400 || Math.abs(zoom - state.homeZoom) > 0.35;
   const visible = Boolean(state.activeDistrict || state.activeObjectId || movedFromHome);
+  document.body.classList.toggle("map-reset-visible", visible);
+  document.body.classList.toggle("map-object-active", Boolean(state.activeObjectId));
+  document.body.classList.toggle("map-district-active", Boolean(state.activeDistrict && !state.activeObjectId));
   refs.mapResetButton.classList.toggle("is-hidden", !visible);
   refs.mapResetButton.textContent = state.activeDistrict || state.activeObjectId ? "Вернуться к общей карте" : "Сбросить ракурс";
 }
@@ -1354,20 +1485,84 @@ function updateUrlState() {
 function syncPanelButtons() {
   const filtersOpen = refs.filtersPanel.classList.contains("is-open");
   const legendOpen = refs.legendPanel.classList.contains("is-open");
-  const desktopRailMode = window.innerWidth > 960;
+  const isMobileViewport = window.innerWidth <= 960;
+  const desktopRailMode = !isMobileViewport;
+  document.body.classList.toggle("mobile-sheet-open", isMobileViewport && (filtersOpen || legendOpen));
+  document.body.classList.toggle("mobile-filters-open", isMobileViewport && filtersOpen);
+  document.body.classList.toggle("mobile-legend-open", isMobileViewport && legendOpen);
   refs.filtersToggle?.setAttribute("aria-expanded", String(filtersOpen));
   refs.legendToggle?.setAttribute("aria-expanded", String(legendOpen));
-  refs.filtersRestore?.classList.toggle("is-hidden", desktopRailMode || filtersOpen);
-  refs.legendRestore?.classList.toggle("is-hidden", desktopRailMode || legendOpen);
+  refs.filtersRestore?.setAttribute("aria-expanded", String(filtersOpen));
+  refs.legendRestore?.setAttribute("aria-expanded", String(legendOpen));
+  refs.filtersRestore?.classList.toggle("is-active", filtersOpen);
+  refs.legendRestore?.classList.toggle("is-active", legendOpen);
+  refs.filtersRestore?.classList.toggle("is-hidden", desktopRailMode || (!isMobileViewport && filtersOpen));
+  refs.legendRestore?.classList.toggle("is-hidden", desktopRailMode || (!isMobileViewport && legendOpen));
+}
+
+function ensureMobilePanelMenu() {
+  if (!refs.filtersRestore || !refs.legendRestore) {
+    return;
+  }
+  let menu = refs.mobilePanelMenu;
+  if (!(menu instanceof HTMLElement)) {
+    menu = document.createElement("div");
+    menu.id = "mobile-panel-menu";
+    menu.className = "mobile-panel-menu";
+    menu.setAttribute("aria-label", "Меню карты");
+    document.body.appendChild(menu);
+    refs.mobilePanelMenu = menu;
+  }
+  [
+    [refs.filtersRestore, "Фильтры"],
+    [refs.legendRestore, "Легенда"],
+  ].forEach(([button, label]) => {
+    if (!(button instanceof HTMLElement)) {
+      return;
+    }
+    if (button.parentElement !== menu) {
+      menu.appendChild(button);
+    }
+    if (!button.querySelector(".panel-fab-label")) {
+      const text = document.createElement("span");
+      text.className = "panel-fab-label";
+      text.textContent = label;
+      button.appendChild(text);
+    }
+  });
+}
+
+function syncResponsivePanels(force = false) {
+  const isMobileViewport = window.innerWidth <= 960;
+  if (!force && state.isMobileViewport === isMobileViewport) {
+    return;
+  }
+  state.isMobileViewport = isMobileViewport;
+  if (isMobileViewport) {
+    document.body.classList.remove("filters-collapsed", "legend-collapsed");
+    refs.filtersPanel.classList.remove("is-open");
+    refs.legendPanel.classList.remove("is-open");
+  } else {
+    refs.filtersPanel.classList.add("is-open");
+    refs.legendPanel.classList.add("is-open");
+  }
+  syncPanelButtons();
 }
 
 function setPanelState(panel, open) {
+  const isMobileViewport = window.innerWidth <= 960;
   if (panel === "filters") {
     refs.filtersPanel.classList.toggle("is-open", open);
+    if (isMobileViewport && open) {
+      refs.legendPanel.classList.remove("is-open");
+    }
     document.body.classList.toggle("filters-collapsed", !open && window.innerWidth > 960);
   }
   if (panel === "legend") {
     refs.legendPanel.classList.toggle("is-open", open);
+    if (isMobileViewport && open) {
+      refs.filtersPanel.classList.remove("is-open");
+    }
     document.body.classList.toggle("legend-collapsed", !open && window.innerWidth > 960);
   }
   syncPanelButtons();
@@ -1383,19 +1578,28 @@ function rememberHomeView() {
   state.homeZoom = state.view?.getZoom() || 0;
 }
 
-function scheduleMapResizeSync() {
+function scheduleMapResizeSync(attempt = 0) {
+  const retryAttempt = Number.isFinite(attempt) ? attempt : 0;
   if (state.resizeFrame) {
     return;
   }
   state.resizeFrame = requestAnimationFrame(() => {
     state.resizeFrame = 0;
-    if (window.innerWidth <= 960) {
-      document.body.classList.remove("filters-collapsed", "legend-collapsed");
-      refs.filtersPanel.classList.add("is-open");
-      refs.legendPanel.classList.add("is-open");
+    syncPanelButtons();
+    if (!hasRenderableMapViewport()) {
+      if (retryAttempt < 6 && !state.resizeRetryTimer) {
+        state.resizeRetryTimer = window.setTimeout(() => {
+          state.resizeRetryTimer = 0;
+          scheduleMapResizeSync(retryAttempt + 1);
+        }, 140);
+      }
+      return;
+    }
+    if (state.resizeRetryTimer) {
+      window.clearTimeout(state.resizeRetryTimer);
+      state.resizeRetryTimer = 0;
     }
     state.map?.updateSize();
-    syncPanelButtons();
     syncViewToSelection(false);
   });
 }
@@ -1741,6 +1945,7 @@ function buildMarkerElement(item, selected) {
   const palette = getCategoryPalette(item.category);
   const root = createElement("div", `osm-object-marker${selected ? " is-selected" : ""}`);
   const button = createElement("button", "osm-object-button");
+  const markerTouchState = { pointerId: null, startX: 0, startY: 0, moved: false };
   button.type = "button";
   button.setAttribute("aria-label", `Открыть объект ${item.name}`);
   const shadow = createElement("span", "osm-object-shadow");
@@ -1767,7 +1972,36 @@ function buildMarkerElement(item, selected) {
     showObjectHoverPreviewNearButton(item, button);
   });
   button.addEventListener("blur", hideObjectHoverPreview);
+  button.addEventListener("pointerdown", (event) => {
+    markerTouchState.pointerId = event.pointerId;
+    markerTouchState.startX = event.clientX;
+    markerTouchState.startY = event.clientY;
+    markerTouchState.moved = false;
+  });
+  button.addEventListener("pointermove", (event) => {
+    if (markerTouchState.pointerId !== event.pointerId || markerTouchState.moved) {
+      return;
+    }
+    const deltaX = Math.abs(event.clientX - markerTouchState.startX);
+    const deltaY = Math.abs(event.clientY - markerTouchState.startY);
+    if (deltaX > 8 || deltaY > 8) {
+      markerTouchState.moved = true;
+    }
+  });
+  button.addEventListener("pointerup", (event) => {
+    if (markerTouchState.pointerId === event.pointerId) {
+      markerTouchState.pointerId = null;
+    }
+  });
+  button.addEventListener("pointercancel", () => {
+    markerTouchState.pointerId = null;
+    markerTouchState.moved = false;
+  });
   button.addEventListener("click", (event) => {
+    if (markerTouchState.moved) {
+      markerTouchState.moved = false;
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     hideObjectHoverPreview();
@@ -1809,7 +2043,7 @@ function renderMarkers(items = getVisibleCollections().cards) {
       element: buildMarkerElement(item, activeObjectId === objectId),
       position: fromLonLat(position),
       positioning: "bottom-center",
-      stopEvent: true,
+      stopEvent: false,
       offset: [0, 6],
     });
     state.map.addOverlay(overlay);
@@ -2098,6 +2332,9 @@ function closeModalLightbox() {
     cancelAnimationFrame(state.modalLightboxScrollFrame);
     state.modalLightboxScrollFrame = 0;
   }
+  if (document.activeElement instanceof HTMLElement && refs.modalLightbox?.contains(document.activeElement)) {
+    document.activeElement.blur();
+  }
   state.modalLightboxOpen = false;
   document.body.classList.remove("modal-lightbox-open");
   if (!refs.modalLightbox) {
@@ -2105,6 +2342,7 @@ function closeModalLightbox() {
   }
   refs.modalLightbox.classList.add("is-hidden");
   refs.modalLightbox.setAttribute("aria-hidden", "true");
+  refs.modalClose?.focus?.({ preventScroll: true });
 }
 
 function buildModalPhotoMeta(detail, photo) {
@@ -2383,6 +2621,7 @@ async function openModal(item) {
     return;
   }
   closeModalLightbox();
+  state.lastFocusedElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   state.modalObjectId = objectId;
   state.modalPhotoIndex = 0;
   updateUrlState();
@@ -2409,11 +2648,20 @@ async function openModal(item) {
 
 function closeModal() {
   closeModalLightbox();
+  if (document.activeElement instanceof HTMLElement && refs.modal.contains(document.activeElement)) {
+    document.activeElement.blur();
+  }
   state.modalObjectId = null;
   updateUrlState();
   refs.modal.classList.add("is-hidden");
   refs.modal.setAttribute("aria-hidden", "true");
   resetModalScroll();
+  const restoreTarget =
+    state.lastFocusedElement instanceof HTMLElement && document.contains(state.lastFocusedElement)
+      ? state.lastFocusedElement
+      : refs.mapContainer;
+  restoreTarget?.focus?.({ preventScroll: true });
+  state.lastFocusedElement = null;
 }
 
 function syncSummaryFeedback(objectId, feedback) {
@@ -2596,7 +2844,21 @@ function initMap(bundle) {
     ],
     view: state.view,
     controls: defaultControls ? defaultControls({ zoom: false, rotate: false }) : undefined,
+    interactions: defaultInteractions ? defaultInteractions({ altShiftDragRotate: false, pinchRotate: false }) : undefined,
   });
+
+  const viewport = state.map.getViewport?.();
+  if (viewport instanceof HTMLElement) {
+    viewport.style.touchAction = "none";
+    viewport.addEventListener("pointerdown", () => {
+      refs.mapContainer?.focus?.({ preventScroll: true });
+    }, { passive: true });
+  }
+  if (window.innerWidth <= 960) {
+    requestAnimationFrame(() => {
+      refs.mapContainer?.focus?.({ preventScroll: true });
+    });
+  }
 
   fitHome(false);
   rememberHomeView();
@@ -2608,8 +2870,12 @@ function initMap(bundle) {
 }
 
 function bindGlobalUi() {
+  ensureMobilePanelMenu();
+  syncResponsivePanels(true);
   window.addEventListener("scroll", hideObjectHoverPreview, { passive: true });
   window.addEventListener("resize", hideObjectHoverPreview);
+  window.addEventListener("resize", () => syncResponsivePanels());
+  window.visualViewport?.addEventListener("resize", scheduleMapResizeSync);
   refs.searchInput.addEventListener("input", (event) => {
     const nextValue = event.target.value;
     if (state.filterInputTimer) {
@@ -2654,8 +2920,18 @@ function bindGlobalUi() {
   });
   refs.filtersToggle?.addEventListener("click", () => setPanelState("filters", !refs.filtersPanel.classList.contains("is-open")));
   refs.legendToggle?.addEventListener("click", () => setPanelState("legend", !refs.legendPanel.classList.contains("is-open")));
-  refs.filtersRestore?.addEventListener("click", () => setPanelState("filters", true));
-  refs.legendRestore?.addEventListener("click", () => setPanelState("legend", true));
+  refs.filtersRestore?.addEventListener("click", () => {
+    const nextState = window.innerWidth <= 960
+      ? !refs.filtersPanel.classList.contains("is-open")
+      : true;
+    setPanelState("filters", nextState);
+  });
+  refs.legendRestore?.addEventListener("click", () => {
+    const nextState = window.innerWidth <= 960
+      ? !refs.legendPanel.classList.contains("is-open")
+      : true;
+    setPanelState("legend", nextState);
+  });
   refs.mapResetButton?.addEventListener("click", () => {
     clearDistrictSelection();
   });
