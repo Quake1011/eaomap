@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import fnmatch
 from difflib import SequenceMatcher
 from functools import wraps
 from pathlib import Path, PurePosixPath
@@ -33,7 +34,7 @@ from flask import (
     url_for,
 )
 
-from app.database import (
+from app.data_access import (
     CATEGORIES,
     DATABASE_PATH,
     DISTRICTS,
@@ -64,12 +65,47 @@ from app.database import (
     sync_object_map_positions,
     update_object,
     verify_admin_credentials,
+    runtime_database_label,
+    uses_remote_service,
 )
 from app.osm_bundle import (
     get_map_bundle,
     get_map_bundle_json,
     resolve_approximate_object_position,
     resolve_single_object_coordinates,
+)
+from app.settings import (
+    admin_secret,
+    cors_allow_credentials,
+    cors_allowed_origin_patterns,
+    cors_allowed_origins,
+    feature_enabled,
+    npm_proxy_allowed_packages,
+    npm_proxy_base_url,
+    npm_proxy_cache_max_age,
+    npm_proxy_retry_attempts,
+    npm_proxy_retry_delay,
+    npm_proxy_timeout,
+    osm_search_cache_max_age,
+    osm_search_country,
+    osm_search_limit,
+    osm_search_min_interval,
+    osm_search_region,
+    osm_search_retry_attempts,
+    osm_search_retry_delay,
+    osm_search_settlement_fuzzy_threshold,
+    osm_search_timeout,
+    osm_search_url,
+    osm_tile_cache_max_age,
+    osm_tile_max_z,
+    osm_tile_retry_attempts,
+    osm_tile_retry_delay,
+    osm_tile_template,
+    osm_tile_timeout,
+    runtime_dev,
+    service_host,
+    service_port,
+    service_public_url,
 )
 from generate_eao_svg import generate_snapshot, normalize_lookup_key
 
@@ -91,36 +127,30 @@ AUDIT_LOG_PAGE_SIZE = 50
 OBJECTS_PAGE_SIZE = 30
 FEEDBACK_CLIENT_COOKIE_NAME = "eao_feedback_client"
 FEEDBACK_CLIENT_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 2
-OSM_TILE_PROXY_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-OSM_TILE_PROXY_MAX_Z = 19
-OSM_TILE_CACHE_MAX_AGE = 60 * 60 * 24 * 7
-OSM_TILE_PROXY_TIMEOUT = 12
-OSM_TILE_PROXY_RETRY_ATTEMPTS = 3
-OSM_TILE_PROXY_RETRY_DELAY = 0.35
-NPM_PROXY_BASE_URL = "https://cdn.jsdelivr.net/npm/"
+OSM_TILE_PROXY_TEMPLATE = osm_tile_template()
+OSM_TILE_PROXY_MAX_Z = osm_tile_max_z()
+OSM_TILE_CACHE_MAX_AGE = osm_tile_cache_max_age()
+OSM_TILE_PROXY_TIMEOUT = osm_tile_timeout()
+OSM_TILE_PROXY_RETRY_ATTEMPTS = osm_tile_retry_attempts()
+OSM_TILE_PROXY_RETRY_DELAY = osm_tile_retry_delay()
+NPM_PROXY_BASE_URL = npm_proxy_base_url()
 NPM_PROXY_CACHE_DIR = ROOT_DIR / "cache" / "npm_proxy"
-NPM_PROXY_CACHE_MAX_AGE = 60 * 60 * 24 * 30
-NPM_PROXY_TIMEOUT = 15
-NPM_PROXY_RETRY_ATTEMPTS = 3
-NPM_PROXY_RETRY_DELAY = 0.35
-NPM_PROXY_ALLOWED_PACKAGES = (
-    "ol@10.6.1",
-    "rbush@4.0.1",
-    "quickselect@3.0.0",
-    "animejs@3.2.2",
-    "gsap@3.12.5",
-)
-OSM_ADDRESS_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+NPM_PROXY_CACHE_MAX_AGE = npm_proxy_cache_max_age()
+NPM_PROXY_TIMEOUT = npm_proxy_timeout()
+NPM_PROXY_RETRY_ATTEMPTS = npm_proxy_retry_attempts()
+NPM_PROXY_RETRY_DELAY = npm_proxy_retry_delay()
+NPM_PROXY_ALLOWED_PACKAGES = npm_proxy_allowed_packages()
+OSM_ADDRESS_SEARCH_URL = osm_search_url()
 OSM_ADDRESS_SEARCH_CACHE_DIR = ROOT_DIR / "cache" / "osm_address_search"
-OSM_ADDRESS_SEARCH_CACHE_MAX_AGE = 60 * 60 * 24 * 30
-OSM_ADDRESS_SEARCH_TIMEOUT = 15
-OSM_ADDRESS_SEARCH_RETRY_ATTEMPTS = 2
-OSM_ADDRESS_SEARCH_RETRY_DELAY = 0.4
-OSM_ADDRESS_SEARCH_LIMIT = 6
-OSM_ADDRESS_SEARCH_MIN_INTERVAL = 1.05
-OSM_ADDRESS_SEARCH_REGION = "Еврейская автономная область"
-OSM_ADDRESS_SEARCH_COUNTRY = "Россия"
-OSM_ADDRESS_SETTLEMENT_FUZZY_THRESHOLD = 0.84
+OSM_ADDRESS_SEARCH_CACHE_MAX_AGE = osm_search_cache_max_age()
+OSM_ADDRESS_SEARCH_TIMEOUT = osm_search_timeout()
+OSM_ADDRESS_SEARCH_RETRY_ATTEMPTS = osm_search_retry_attempts()
+OSM_ADDRESS_SEARCH_RETRY_DELAY = osm_search_retry_delay()
+OSM_ADDRESS_SEARCH_LIMIT = osm_search_limit()
+OSM_ADDRESS_SEARCH_MIN_INTERVAL = osm_search_min_interval()
+OSM_ADDRESS_SEARCH_REGION = osm_search_region()
+OSM_ADDRESS_SEARCH_COUNTRY = osm_search_country()
+OSM_ADDRESS_SETTLEMENT_FUZZY_THRESHOLD = osm_search_settlement_fuzzy_threshold()
 OSM_ADDRESS_PLACE_PRIORITY = {
     "city": 4,
     "town": 3,
@@ -250,11 +280,55 @@ def env_flag(name: str, default: bool) -> bool:
 
 
 def is_dev_mode() -> bool:
-    if "EAO_DEV" in os.environ:
-        return env_flag("EAO_DEV", True)
-    if "FLASK_DEBUG" in os.environ:
-        return env_flag("FLASK_DEBUG", True)
-    return True
+    return runtime_dev()
+
+
+def normalize_public_url(value: object) -> str:
+    return str(value or "").strip().rstrip("/")
+
+
+def configured_frontend_public_url() -> str:
+    return normalize_public_url(service_public_url("frontend"))
+
+
+def configured_frontend_origins() -> set[str]:
+    origins = {
+        normalize_public_url(origin)
+        for origin in cors_allowed_origins()
+        if normalize_public_url(origin)
+    }
+
+    public_url = configured_frontend_public_url()
+    if not public_url:
+        return origins
+
+    parsed = urllib.parse.urlsplit(public_url)
+    if not parsed.scheme or not parsed.netloc:
+        return origins
+
+    origins.add(f"{parsed.scheme}://{parsed.netloc}")
+    hostname = parsed.hostname or ""
+    alternate_host = ""
+    if hostname == "127.0.0.1":
+        alternate_host = "localhost"
+    elif hostname == "localhost":
+        alternate_host = "127.0.0.1"
+
+    if alternate_host:
+        alternate_netloc = alternate_host
+        if parsed.port:
+            alternate_netloc = f"{alternate_host}:{parsed.port}"
+        origins.add(f"{parsed.scheme}://{alternate_netloc}")
+
+    return origins
+
+
+def configured_frontend_origin_patterns() -> tuple[str, ...]:
+    return tuple(pattern for pattern in cors_allowed_origin_patterns() if pattern)
+
+
+def public_site_url() -> str:
+    return configured_frontend_public_url()
 
 
 def translate_audit_action(action: str | object) -> str:
@@ -951,7 +1025,7 @@ def format_osm_address_result(
 def create_app() -> Flask:
     dev_mode = is_dev_mode()
     app = Flask(__name__, template_folder="templates", static_folder="static")
-    app.secret_key = os.environ.get("EAO_ADMIN_SECRET", "eao-admin-dev-secret")
+    app.secret_key = admin_secret()
     app.config.update(
         TEMPLATES_AUTO_RELOAD=dev_mode,
         SEND_FILE_MAX_AGE_DEFAULT=0 if dev_mode else None,
@@ -961,6 +1035,53 @@ def create_app() -> Flask:
     app.json.compact = True
     app.json.sort_keys = False
     initialize_database()
+
+    frontend_origins = configured_frontend_origins()
+    frontend_origin_patterns = configured_frontend_origin_patterns()
+    allow_cors_credentials = cors_allow_credentials()
+
+    def is_public_cross_service_route(path: str) -> bool:
+        return (
+            path == "/eao_snapshot.svg"
+            or path.startswith("/api/public/")
+            or path.startswith("/api/objects/")
+            or path.startswith("/api/map-tiles/")
+            or path.startswith("/api/demo-photo/")
+            or path.startswith("/npm/")
+        )
+
+    def cors_origin_for_request() -> str | None:
+        origin = str(request.headers.get("Origin", "") or "").strip().rstrip("/")
+        if not origin:
+            return None
+        if origin in frontend_origins:
+            return origin
+        if any(fnmatch.fnmatch(origin, pattern) for pattern in frontend_origin_patterns):
+            return origin
+        return None
+
+    @app.before_request
+    def handle_public_cors_preflight() -> object | None:
+        if request.method != "OPTIONS" or not is_public_cross_service_route(request.path):
+            return None
+        response = Response(status=204)
+        origin = cors_origin_for_request()
+        if origin:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            if allow_cors_credentials:
+                response.headers["Access-Control-Allow-Credentials"] = "true"
+            response.headers["Access-Control-Allow-Headers"] = "Accept, Content-Type"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            response.headers["Vary"] = "Origin"
+        return response
+
+    @app.before_request
+    def guard_disabled_feature_routes() -> object | None:
+        if not feature_enabled("admin", True) and (
+            request.path.startswith("/admin") or request.path.startswith("/api/admin/")
+        ):
+            return Response(status=404)
+        return None
 
     @app.context_processor
     def inject_globals() -> dict[str, object]:
@@ -979,7 +1100,8 @@ def create_app() -> Flask:
             "statuses": STATUSES,
             "districts": DISTRICTS,
             "delete_confirm_word": DELETE_CONFIRM_WORD,
-            "database_path": str(DATABASE_PATH),
+            "database_path": runtime_database_label(),
+            "public_frontend_url": public_site_url(),
             "update_query": update_query,
             "translate_audit_action": translate_audit_action,
             "translate_audit_entity_type": translate_audit_entity_type,
@@ -990,6 +1112,15 @@ def create_app() -> Flask:
 
     @app.after_request
     def disable_cache_in_dev(response):
+        if is_public_cross_service_route(request.path):
+            origin = cors_origin_for_request()
+            if origin:
+                response.headers["Access-Control-Allow-Origin"] = origin
+                if allow_cors_credentials:
+                    response.headers["Access-Control-Allow-Credentials"] = "true"
+                response.headers["Access-Control-Allow-Headers"] = "Accept, Content-Type"
+                response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+                response.headers["Vary"] = "Origin"
         if (
             not dev_mode
             or request.method != "GET"
@@ -1009,14 +1140,29 @@ def create_app() -> Flask:
 
     @app.get("/")
     def index() -> object:
-        return render_template("public/index.html")
+        return render_template(
+            "public/index.html",
+            api_base_url="",
+            asset_base_url="",
+        )
 
     @app.get("/favicon.ico")
     def favicon() -> object:
         return Response(status=204)
 
+    @app.get("/health")
+    def health() -> object:
+        return jsonify({
+            "status": "ok",
+            "service": "backend",
+            "database": runtime_database_label(),
+            "frontend": public_site_url(),
+        })
+
     @app.get("/npm/<path:resource>")
     def npm_asset_proxy(resource: str) -> object:
+        if not feature_enabled("npm_proxy", True):
+            return Response(status=404)
         if not is_allowed_npm_proxy_resource(resource):
             return Response(status=404)
 
@@ -1077,6 +1223,8 @@ def create_app() -> Flask:
 
     @app.get("/api/map-tiles/osm/<int:z>/<int:x>/<int:y>.png")
     def osm_tile_proxy(z: int, x: int, y: int) -> object:
+        if not feature_enabled("tile_proxy", True):
+            return Response(status=404)
         if z < 0 or z > OSM_TILE_PROXY_MAX_Z:
             return Response(status=404)
 
@@ -1134,11 +1282,15 @@ def create_app() -> Flask:
 
     @app.get("/eao_snapshot.svg")
     def map_snapshot() -> object:
+        if not feature_enabled("map_snapshot", True):
+            return Response(status=404)
         ensure_map_snapshot()
         return send_file(SVG_PATH, mimetype="image/svg+xml", max_age=0)
 
     @app.get("/api/demo-photo/<path:photo_key>.svg")
     def demo_photo_asset(photo_key: str) -> object:
+        if not feature_enabled("demo_photo_proxy", True):
+            return Response(status=404)
         normalized_key = str(photo_key or "").strip().replace("\\", "/").strip("/")
         if not normalized_key:
             return Response(status=404)
@@ -1859,7 +2011,9 @@ def snapshot_needs_regeneration() -> bool:
     if not SVG_PATH.exists():
         return True
     snapshot_mtime = SVG_PATH.stat().st_mtime
-    dependency_paths = [DATABASE_PATH, *SVG_SOURCE_FILES]
+    dependency_paths = [*SVG_SOURCE_FILES]
+    if not uses_remote_service():
+        dependency_paths.insert(0, DATABASE_PATH)
     dependency_paths.extend(iter_snapshot_dependency_files())
     for dependency_path in dependency_paths:
         if not dependency_path.exists():
@@ -2314,10 +2468,10 @@ app = create_app()
 
 
 def main() -> None:
-    port = int(os.environ.get("PORT", "8000"))
+    port = int(os.environ.get("PORT", str(service_port("backend"))))
     dev_mode = is_dev_mode()
     app.run(
-        host="127.0.0.1",
+        host=service_host("backend"),
         port=port,
         debug=dev_mode,
         use_reloader=dev_mode,

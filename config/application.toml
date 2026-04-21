@@ -1,0 +1,106 @@
+[runtime]
+dev = true
+
+[security]
+admin_secret = "eao-admin-dev-secret"
+internal_token = ""
+default_admin_username = "admin"
+default_admin_password = "admin12345"
+editor_password = "editor12345"
+monitor_password = "monitor12345"
+
+[paths]
+database = "data/eao_map.db"
+
+[services.frontend]
+enabled = true
+host = "127.0.0.1"
+port = 8000
+public_url = "http://127.0.0.1:8000"
+
+[services.backend]
+enabled = true
+host = "127.0.0.1"
+port = 8001
+public_url = "http://127.0.0.1:8001"
+
+[services.db]
+enabled = true
+host = "127.0.0.1"
+port = 8002
+public_url = "http://127.0.0.1:8002"
+
+[features]
+admin = true
+npm_proxy = true
+tile_proxy = true
+demo_photo_proxy = true
+map_snapshot = true
+db_service = true
+
+[cors]
+allow_credentials = true
+allowed_origins = [
+  "http://127.0.0.1:8000",
+  "http://localhost:8000",
+]
+allowed_origin_patterns = [
+  "https://*.devtunnels.ms",
+]
+
+[domain]
+demo_object_target = 540
+categories = [
+  "Образование",
+  "Здравоохранение",
+  "ЖКХ",
+  "Культура",
+]
+statuses = [
+  "В работе",
+  "План",
+  "Завершен",
+  "Пауза",
+]
+districts = [
+  "городской округ Биробиджан",
+  "Биробиджанский район",
+  "Ленинский район",
+  "Облученский район",
+  "Октябрьский район",
+  "Смидовичский район",
+]
+
+[proxies.npm]
+base_url = "https://cdn.jsdelivr.net/npm/"
+cache_max_age = 2592000
+timeout = 15
+retry_attempts = 3
+retry_delay = 0.35
+allowed_packages = [
+  "ol@10.6.1",
+  "rbush@4.0.1",
+  "quickselect@3.0.0",
+  "animejs@3.2.2",
+  "gsap@3.12.5",
+]
+
+[proxies.osm_tiles]
+template = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+max_z = 19
+cache_max_age = 604800
+timeout = 12
+retry_attempts = 3
+retry_delay = 0.35
+
+[osm.search]
+url = "https://nominatim.openstreetmap.org/search"
+cache_max_age = 2592000
+timeout = 15
+retry_attempts = 2
+retry_delay = 0.4
+limit = 6
+min_interval = 1.05
+region = "Еврейская автономная область"
+country = "Россия"
+settlement_fuzzy_threshold = 0.84

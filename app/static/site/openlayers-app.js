@@ -1,4 +1,5 @@
 import {
+  buildAssetUrl,
   fetchMapBundle,
   fetchObjectDetail,
   fetchObjectSummaries,
@@ -601,13 +602,23 @@ function populateFilterControls() {
 }
 
 function renderCategoryLegendKey() {
+  if (!refs.legendCategoryGrid) {
+    return;
+  }
   if (refs.legendKeyTitle) {
     refs.legendKeyTitle.textContent = state.chartMode === "status" ? "Статусы объектов" : "Категории объектов";
   }
   refs.legendModeCategory?.classList.toggle("is-active", state.chartMode === "category");
   refs.legendModeStatus?.classList.toggle("is-active", state.chartMode === "status");
   refs.legendCategoryGrid.replaceChildren();
-  getLegendModeEntries().forEach((entry) => {
+  const entries = getLegendModeEntries();
+  if (!entries.length) {
+    refs.legendCategoryGrid.appendChild(
+      createElement("span", "legend-key-placeholder", "Цветовые обозначения появятся после загрузки объектов."),
+    );
+    return;
+  }
+  entries.forEach((entry) => {
     const item = createElement("span");
     const swatch = document.createElement("i");
     swatch.style.background = entry.palette.accent;
@@ -2836,13 +2847,20 @@ function initMap(bundle) {
     target: refs.mapContainer,
     layers: [
       new TileLayer({
-        source: new OSM({ url: "/api/map-tiles/osm/{z}/{x}/{y}.png", wrapX: false }),
+        source: new OSM({
+          url: buildAssetUrl("/api/map-tiles/osm/{z}/{x}/{y}.png"),
+          wrapX: false,
+          crossOrigin: "anonymous",
+        }),
         zIndex: 0,
       }),
       state.maskLayer,
       state.districtLayer,
     ],
     view: state.view,
+    loadTilesWhileAnimating: false,
+    loadTilesWhileInteracting: false,
+    maxTilesLoading: 10,
     controls: defaultControls ? defaultControls({ zoom: false, rotate: false }) : undefined,
     interactions: defaultInteractions ? defaultInteractions({ altShiftDragRotate: false, pinchRotate: false }) : undefined,
   });
@@ -2862,8 +2880,14 @@ function initMap(bundle) {
 
   fitHome(false);
   rememberHomeView();
-  state.map.on("movestart", hideObjectHoverPreview);
-  state.map.on("moveend", renderResetButton);
+  state.map.on("movestart", () => {
+    refs.mapContainer?.classList.add("is-moving");
+    hideObjectHoverPreview();
+  });
+  state.map.on("moveend", () => {
+    refs.mapContainer?.classList.remove("is-moving");
+    renderResetButton();
+  });
   bindMapClickHandler();
   bindMapHoverHandler();
   bindMapResizeObserver();
@@ -3095,6 +3119,7 @@ async function init() {
     state.objectsVersion += 1;
     invalidateCollections();
     populateFilterControls();
+    renderCategoryLegendKey();
     setAppLoadingState(
       "Карта загружена...",
       "Собираем фильтры, карточки и начальное состояние интерфейса.",

@@ -14,12 +14,23 @@ from typing import Any, Iterator
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from generate_eao_svg import default_repair_objects
+from app.settings import (
+    categories as configured_categories,
+    database_path as configured_database_path,
+    default_admin_password,
+    default_admin_username,
+    demo_object_target,
+    districts as configured_districts,
+    editor_password,
+    monitor_password,
+    statuses as configured_statuses,
+)
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
-DATABASE_PATH = ROOT_DIR / "data" / "eao_map.db"
+DATABASE_PATH = configured_database_path()
 CURRENT_DEMO_SEED_VERSION = "2026-04-18-v2"
-DEMO_OBJECT_TARGET = 540
+DEMO_OBJECT_TARGET = demo_object_target()
 FEEDBACK_BURST_WINDOW_MINUTES = 15
 FEEDBACK_BURST_LIMIT = 8
 FEEDBACK_DAILY_WINDOW_HOURS = 24
@@ -36,12 +47,16 @@ DISTRICTS = [
     "Смидовичский район",
 ]
 
-DEFAULT_ADMIN_USERNAME = os.environ.get("EAO_ADMIN_USERNAME", "admin")
-DEFAULT_ADMIN_PASSWORD = os.environ.get("EAO_ADMIN_PASSWORD", "admin12345")
+CATEGORIES = configured_categories() or CATEGORIES
+STATUSES = configured_statuses() or STATUSES
+DISTRICTS = configured_districts() or DISTRICTS
+
+DEFAULT_ADMIN_USERNAME = default_admin_username()
+DEFAULT_ADMIN_PASSWORD = default_admin_password()
 DEFAULT_ADMIN_ACCOUNTS = [
     (DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD),
-    ("editor", os.environ.get("EAO_EDITOR_PASSWORD", "editor12345")),
-    ("monitor", os.environ.get("EAO_MONITOR_PASSWORD", "monitor12345")),
+    ("editor", editor_password()),
+    ("monitor", monitor_password()),
 ]
 DEMO_PHOTO_SOURCE_PATTERN = re.compile(r"^https?://picsum\.photos/seed/([^/?#]+)/1280/860/?$", re.IGNORECASE)
 

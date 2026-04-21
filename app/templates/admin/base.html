@@ -18,7 +18,7 @@
         </div>
 
         <div class="admin-topbar-actions">
-          <a class="admin-link" href="{{ url_for('index') }}" target="_blank" rel="noreferrer">Открыть публичную карту</a>
+          <a class="admin-link" href="{{ public_frontend_url or url_for('index') }}" target="_blank" rel="noreferrer">Открыть публичную карту</a>
           <div class="admin-user">{{ current_admin.username }}</div>
           <form method="post" action="{{ url_for('admin_logout') }}">
             <button class="button button-secondary" type="submit">Выйти</button>

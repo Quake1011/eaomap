@@ -829,6 +829,12 @@ textarea {
   outline: none;
 }
 
+.map-container.is-moving .osm-object-marker,
+.map-container.is-moving .osm-chart-marker {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .map-viewport {
   position: relative;
   flex: none;
@@ -1185,6 +1191,13 @@ textarea {
   gap: 8px;
   font-size: 14px;
   color: var(--text-soft);
+}
+
+.legend-key-grid .legend-key-placeholder {
+  grid-column: 1 / -1;
+  align-items: start;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .legend-key-grid i {
@@ -1999,15 +2012,24 @@ body.modal-lightbox-open {
 }
 
 body.filters-collapsed.site-page {
-  padding-left: 54px;
+  padding-left: 0;
 }
 
 body.filters-collapsed .filters-panel {
   display: grid;
-  width: 54px;
-  padding: 14px 6px;
-  overflow: hidden;
+  inset: var(--legend-top-offset) auto auto var(--legend-side-offset);
+  width: auto;
+  height: auto;
+  max-height: 54px;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
   align-content: start;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
 }
 
 body.legend-collapsed .legend-panel {
@@ -2046,7 +2068,7 @@ body.legend-collapsed .legend-panel .panel-head > :first-child {
 }
 
 body.filters-collapsed .filters-panel .panel-head-actions {
-  width: 100%;
+  width: auto;
   justify-content: center;
 }
 

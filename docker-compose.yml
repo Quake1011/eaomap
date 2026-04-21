@@ -1,0 +1,45 @@
+version: "3.9"
+
+services:
+  db:
+    build: .
+    command: python -m app.db_service
+    environment:
+      DB_PORT: "8002"
+      EAO_INTERNAL_TOKEN: "eao-local-internal-token"
+      EAO_DEV: "1"
+    volumes:
+      - .:/app
+    ports:
+      - "8002:8002"
+
+  backend:
+    build: .
+    command: python -m app.backend_service
+    depends_on:
+      - db
+    environment:
+      BACKEND_PORT: "8001"
+      PORT: "8001"
+      EAO_DB_SERVICE_URL: "http://db:8002"
+      EAO_FRONTEND_PUBLIC_URL: "http://127.0.0.1:8000"
+      EAO_INTERNAL_TOKEN: "eao-local-internal-token"
+      EAO_DEV: "1"
+    volumes:
+      - .:/app
+    ports:
+      - "8001:8001"
+
+  frontend:
+    build: .
+    command: python -m app.frontend_service
+    depends_on:
+      - backend
+    environment:
+      FRONTEND_PORT: "8000"
+      EAO_BACKEND_PUBLIC_URL: "http://127.0.0.1:8001"
+      EAO_DEV: "1"
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
