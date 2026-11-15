@@ -30,9 +30,11 @@ from app.data_access import (
     list_categories,
     list_categories_with_usage,
     list_admins,
+    list_admin_notifications,
     list_audit_log,
     list_objects,
     log_audit_event,
+    mark_admin_notifications_read,
     rename_category,
     update_admin_account,
     update_object,
@@ -67,6 +69,8 @@ def _admin_api_roles(endpoint: str, method: str) -> frozenset[str]:
         "admin_api.admin_session",
         "admin_api.admin_logout",
         "admin_api.admin_meta",
+        "admin_api.admin_notifications",
+        "admin_api.admin_notifications_read",
     }:
         return ALL_ROLES
     if endpoint in {
@@ -184,6 +188,7 @@ def admin_login() -> Response | tuple[Response, int]:
             "id": int(admin["id"]),
             "username": str(admin["username"]),
             "role": str(admin.get("role", "admin")),
+            "agency_name": str(admin.get("agency_name", "")),
         }
     })
 
@@ -205,6 +210,28 @@ def admin_logout() -> Response | tuple[Response, int]:
     return jsonify({"ok": True})
 
 
+@admin_api.get("/api/admin/notifications")
+def admin_notifications() -> Response:
+    admin = _current_admin()
+    return jsonify(list_admin_notifications(int(admin["id"])))
+
+
+@admin_api.post("/api/admin/notifications/read")
+def admin_notifications_read() -> Response | tuple[Response, int]:
+    admin = _current_admin()
+    payload = request.get_json(silent=True) or {}
+    raw_ids = payload.get("ids")
+    notification_ids: list[int] | None = None
+    if raw_ids is not None:
+        if not isinstance(raw_ids, list) or len(raw_ids) > 100:
+            return jsonify({"error": "invalid_notification_ids"}), 400
+        if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in raw_ids):
+            return jsonify({"error": "invalid_notification_ids"}), 400
+        notification_ids = raw_ids
+    updated = mark_admin_notifications_read(int(admin["id"]), notification_ids)
+    return jsonify({"updated": updated})
+
+
 @admin_api.get("/api/admin/accounts")
 def admin_accounts() -> Response:
     return jsonify({"accounts": list_admins()})
@@ -220,7 +247,8 @@ def admin_account_create() -> Response | tuple[Response, int]:
         return jsonify({"error": "invalid_payload"}), 400
     try:
         account = create_admin_account(
-            payload.get("username", ""), payload.get("password", ""), payload.get("role", "")
+            payload.get("username", ""), payload.get("password", ""), payload.get("role", ""),
+            payload.get("agency_name"),
         )
     except ValueError as error:
         code = str(error)
@@ -249,6 +277,7 @@ def admin_account_update(account_id: int) -> Response | tuple[Response, int]:
         return jsonify({"error": "invalid_payload"}), 400
     role = payload.get("role") if "role" in payload else None
     password = payload.get("password") if "password" in payload else None
+    agency_name = payload.get("agency_name") if "agency_name" in payload else None
     if password == "":
         password = None
     if role is not None and not isinstance(role, str):
@@ -258,7 +287,7 @@ def admin_account_update(account_id: int) -> Response | tuple[Response, int]:
     if account_id == int(admin["id"]) and role is not None and role.strip().lower() != "admin":
         return jsonify({"error": "cannot_change_own_role"}), 409
     try:
-        account = update_admin_account(account_id, role=role, password=password)
+        account = update_admin_account(account_id, role=role, password=password, agency_name=agency_name)
     except ValueError as error:
         code = str(error)
         status = 404 if code == "not_found" else 409 if code == "last_admin_required" else 400

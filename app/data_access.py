@@ -132,6 +132,13 @@ if uses_remote_service():
     get_control_report_status = _remote_function("get_control_report_status")
     list_admin_reports = _remote_function("list_admin_reports")
     update_control_report = _remote_function("update_control_report")
+    list_department_representatives = _remote_function("list_department_representatives")
+    assign_control_report = _remote_function("assign_control_report")
+    list_department_reports = _remote_function("list_department_reports")
+    add_control_report_response = _remote_function("add_control_report_response")
+    get_control_report_attachment = _remote_function("get_control_report_attachment")
+    list_admin_notifications = _remote_function("list_admin_notifications")
+    mark_admin_notifications_read = _remote_function("mark_admin_notifications_read")
     list_public_polls = _remote_function("list_public_polls")
     submit_poll_vote = _remote_function("submit_poll_vote")
     list_public_ideas = _remote_function("list_public_ideas")
@@ -194,6 +201,13 @@ else:
     get_control_report_status = local_civic_data.get_control_report_status
     list_admin_reports = local_civic_data.list_admin_reports
     update_control_report = local_civic_data.update_control_report
+    list_department_representatives = local_civic_data.list_department_representatives
+    assign_control_report = local_civic_data.assign_control_report
+    list_department_reports = local_civic_data.list_department_reports
+    add_control_report_response = local_civic_data.add_control_report_response
+    get_control_report_attachment = local_civic_data.get_control_report_attachment
+    list_admin_notifications = local_civic_data.list_admin_notifications
+    mark_admin_notifications_read = local_civic_data.mark_admin_notifications_read
     list_public_polls = local_civic_data.list_public_polls
     submit_poll_vote = local_civic_data.submit_poll_vote
     list_public_ideas = local_civic_data.list_public_ideas

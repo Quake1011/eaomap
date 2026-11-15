@@ -257,7 +257,9 @@ def initialize_database() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
-                role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'editor', 'monitor', 'volunteer')),
+                role TEXT NOT NULL DEFAULT 'admin'
+                    CHECK (role IN ('admin', 'editor', 'monitor', 'volunteer', 'agency')),
+                agency_name TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
 
@@ -466,7 +468,7 @@ def _ensure_admin_role_column(connection: sqlite3.Connection) -> None:
         return
     connection.execute(
         "ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'admin' "
-        "CHECK (role IN ('admin', 'editor', 'monitor'))"
+        "CHECK (role IN ('admin', 'editor', 'monitor', 'volunteer', 'agency'))"
     )
     connection.execute(
         """
@@ -488,7 +490,10 @@ def _ensure_admin_role_values(connection: sqlite3.Connection) -> None:
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'admins'"
     ).fetchone()
     schema = str(row["sql"] or "").lower() if row else ""
-    if "'volunteer'" in schema:
+    columns = {
+        str(column[1]) for column in connection.execute("PRAGMA table_info(admins)").fetchall()
+    }
+    if "'volunteer'" in schema and "'agency'" in schema and "agency_name" in columns:
         return
 
     # Build a replacement under a temporary name. Keeping the original table name
@@ -500,6 +505,7 @@ def _ensure_admin_role_values(connection: sqlite3.Connection) -> None:
         raise RuntimeError("Could not pause foreign keys for admin role migration")
     try:
         connection.execute("BEGIN IMMEDIATE")
+        agency_projection = "agency_name" if "agency_name" in columns else "''"
         connection.execute(
             """
             CREATE TABLE admins_new (
@@ -507,15 +513,17 @@ def _ensure_admin_role_values(connection: sqlite3.Connection) -> None:
                 username TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'admin'
-                    CHECK (role IN ('admin', 'editor', 'monitor', 'volunteer')),
+                    CHECK (role IN ('admin', 'editor', 'monitor', 'volunteer', 'agency')),
+                agency_name TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             )
             """
         )
         connection.execute(
-            """
-            INSERT INTO admins_new (id, username, password_hash, role, created_at)
-            SELECT id, username, password_hash, role, created_at FROM admins
+            f"""
+            INSERT INTO admins_new (id, username, password_hash, role, agency_name, created_at)
+            SELECT id, username, password_hash, role,
+                   {agency_projection}, created_at FROM admins
             """
         )
         connection.execute("DROP TABLE admins")
@@ -1340,6 +1348,7 @@ def get_admin_by_username(username: str) -> dict[str, object] | None:
         "id": int(row["id"]),
         "username": row["username"],
         "role": row["role"] if "role" in row.keys() else "admin",
+        "agency_name": str(row["agency_name"] or "") if "agency_name" in row.keys() else "",
         "password_hash": row["password_hash"],
     }
 
@@ -1347,13 +1356,14 @@ def get_admin_by_username(username: str) -> dict[str, object] | None:
 def get_admin(admin_id: int) -> dict[str, object] | None:
     with db_cursor() as connection:
         row = connection.execute(
-            "SELECT id, username, role FROM admins WHERE id = ?",
+            "SELECT id, username, role, agency_name FROM admins WHERE id = ?",
             (admin_id,),
         ).fetchone()
     return {
         "id": int(row["id"]),
         "username": row["username"],
         "role": row["role"] if "role" in row.keys() else "admin",
+        "agency_name": str(row["agency_name"] or "") if "agency_name" in row.keys() else "",
     } if row else None
 
 
@@ -1513,34 +1523,55 @@ def delete_category(name: str) -> dict[str, object]:
 def list_admins() -> list[dict[str, object]]:
     with db_cursor() as connection:
         rows = connection.execute(
-            "SELECT id, username, role, created_at FROM admins ORDER BY username COLLATE NOCASE ASC"
+            "SELECT id, username, role, agency_name, created_at FROM admins ORDER BY username COLLATE NOCASE ASC"
         ).fetchall()
     return [dict(row) for row in rows]
 
 
-def _validate_admin_account(username: str, password: str | None, role: str | None = None) -> tuple[str, str | None, str | None]:
+def _validate_admin_account(
+    username: str,
+    password: str | None,
+    role: str | None = None,
+    agency_name: str | None = None,
+) -> tuple[str, str | None, str | None, str | None]:
     if not isinstance(username, str):
         raise ValueError("invalid_username")
     if password is not None and not isinstance(password, str):
         raise ValueError("invalid_password")
     if role is not None and not isinstance(role, str):
         raise ValueError("invalid_role")
+    if agency_name is not None and not isinstance(agency_name, str):
+        raise ValueError("invalid_agency_name")
     clean_username = username.strip()
     clean_password = password
     clean_role = role.strip().lower() if role is not None else None
+    clean_agency_name = agency_name.strip()[:180] if agency_name is not None else None
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", clean_username):
         raise ValueError("invalid_username")
     if clean_password is not None and not 12 <= len(clean_password) <= 256:
         raise ValueError("invalid_password")
-    if clean_role is not None and clean_role not in {"admin", "editor", "monitor", "volunteer"}:
+    if clean_role is not None and clean_role not in {"admin", "editor", "monitor", "volunteer", "agency"}:
         raise ValueError("invalid_role")
-    return clean_username, clean_password, clean_role
+    if agency_name is not None and len(agency_name.strip()) > 180:
+        raise ValueError("invalid_agency_name")
+    return clean_username, clean_password, clean_role, clean_agency_name
 
 
-def create_admin_account(username: str, password: str, role: str) -> dict[str, object]:
-    clean_username, clean_password, clean_role = _validate_admin_account(username, password, role)
+def create_admin_account(
+    username: str,
+    password: str,
+    role: str,
+    agency_name: str | None = None,
+) -> dict[str, object]:
+    clean_username, clean_password, clean_role, clean_agency_name = _validate_admin_account(
+        username, password, role, agency_name
+    )
     if clean_password is None or clean_role is None:
         raise ValueError("invalid_payload")
+    if clean_role == "agency" and not clean_agency_name:
+        raise ValueError("agency_name_required")
+    if clean_role != "agency":
+        clean_agency_name = ""
     with db_cursor(commit=True) as connection:
         connection.execute("BEGIN IMMEDIATE")
         duplicate = connection.execute(
@@ -1549,11 +1580,11 @@ def create_admin_account(username: str, password: str, role: str) -> dict[str, o
         if duplicate:
             raise ValueError("duplicate_username")
         cursor = connection.execute(
-            "INSERT INTO admins (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
-            (clean_username, generate_password_hash(clean_password), clean_role, utc_now_iso()),
+            "INSERT INTO admins (username, password_hash, role, agency_name, created_at) VALUES (?, ?, ?, ?, ?)",
+            (clean_username, generate_password_hash(clean_password), clean_role, clean_agency_name, utc_now_iso()),
         )
         row = connection.execute(
-            "SELECT id, username, role, created_at FROM admins WHERE id = ?", (cursor.lastrowid,)
+            "SELECT id, username, role, agency_name, created_at FROM admins WHERE id = ?", (cursor.lastrowid,)
         ).fetchone()
     return dict(row)
 
@@ -1563,18 +1594,27 @@ def update_admin_account(
     *,
     role: str | None = None,
     password: str | None = None,
+    agency_name: str | None = None,
 ) -> dict[str, object]:
-    if role is None and password is None:
+    if role is None and password is None and agency_name is None:
         raise ValueError("empty_update")
-    _, clean_password, clean_role = _validate_admin_account("valid-user", password, role)
+    _, clean_password, clean_role, clean_agency_name = _validate_admin_account(
+        "valid-user", password, role, agency_name
+    )
     with db_cursor(commit=True) as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
-            "SELECT id, username, role, created_at FROM admins WHERE id = ?", (admin_id,)
+            "SELECT id, username, role, agency_name, created_at FROM admins WHERE id = ?", (admin_id,)
         ).fetchone()
         if not row:
             raise ValueError("not_found")
         previous_role = str(row["role"])
+        next_role = clean_role if clean_role is not None else previous_role
+        next_agency_name = clean_agency_name if clean_agency_name is not None else str(row["agency_name"] or "")
+        if next_role == "agency" and not next_agency_name.strip():
+            raise ValueError("agency_name_required")
+        if next_role != "agency":
+            next_agency_name = ""
         if previous_role == "admin" and clean_role is not None and clean_role != "admin":
             admin_count = int(connection.execute("SELECT COUNT(*) FROM admins WHERE role = 'admin'").fetchone()[0])
             if admin_count <= 1:
@@ -1584,13 +1624,16 @@ def update_admin_account(
         if clean_role is not None:
             updates.append("role = ?")
             values.append(clean_role)
+        if next_agency_name != str(row["agency_name"] or ""):
+            updates.append("agency_name = ?")
+            values.append(next_agency_name)
         if clean_password is not None:
             updates.append("password_hash = ?")
             values.append(generate_password_hash(clean_password))
         values.append(admin_id)
         connection.execute(f"UPDATE admins SET {', '.join(updates)} WHERE id = ?", values)
         result = connection.execute(
-            "SELECT id, username, role, created_at FROM admins WHERE id = ?", (admin_id,)
+            "SELECT id, username, role, agency_name, created_at FROM admins WHERE id = ?", (admin_id,)
         ).fetchone()
     return dict(result)
 
@@ -1621,6 +1664,7 @@ def verify_admin_credentials(username: str, password: str) -> dict[str, object] 
         "id": int(admin["id"]),
         "username": str(admin["username"]),
         "role": str(admin.get("role", "admin")),
+        "agency_name": str(admin.get("agency_name", "")),
     }
 
 

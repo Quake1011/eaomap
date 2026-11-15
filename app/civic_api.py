@@ -13,8 +13,9 @@ from urllib.parse import urlsplit
 from flask import Blueprint, Response, g, jsonify, request, send_from_directory
 from PIL import Image, ImageOps
 from werkzeug.exceptions import NotFound
+from werkzeug.utils import secure_filename
 
-from app.access_control import EDITOR_ROLES, MONITOR_ROLES, current_admin, role_allows
+from app.access_control import AGENCY_ROLES, EDITOR_ROLES, MONITOR_ROLES, current_admin, role_allows
 from app.civic_data import (
     IDEA_STATES,
     PROJECT_ACTIVITY_KINDS,
@@ -25,15 +26,18 @@ from app.civic_data import (
     REPORT_KINDS,
 )
 from app.data_access import (
+    add_control_report_response,
     create_admin_poll,
     create_project_activity,
     create_public_inspection,
     add_public_inspection_attachments,
     DATABASE_PATH,
     DISTRICTS,
+    assign_control_report,
     create_public_idea,
     get_admin_engagement_summary,
     get_control_report_status,
+    get_control_report_attachment,
     get_object_reviews,
     get_public_annual_results,
     get_public_data_readiness,
@@ -44,6 +48,8 @@ from app.data_access import (
     list_admin_ideas,
     list_admin_reports,
     list_admin_reviews,
+    list_department_representatives,
+    list_department_reports,
     list_inspection_volunteers,
     list_poll_project_candidates,
     list_public_polls,
@@ -75,7 +81,12 @@ INSPECTION_MEDIA_DIRECTORY = Path(DATABASE_PATH).parent / "uploads" / "inspectio
 MAX_INSPECTION_FILE_BYTES = 15 * 1024 * 1024
 MAX_INSPECTION_BATCH_BYTES = 30 * 1024 * 1024
 MAX_INSPECTION_FILES = 6
+REPORT_RESPONSE_MEDIA_DIRECTORY = Path(DATABASE_PATH).parent / "uploads" / "reports"
+MAX_REPORT_ATTACHMENT_FILE_BYTES = 15 * 1024 * 1024
+MAX_REPORT_ATTACHMENT_BATCH_BYTES = 30 * 1024 * 1024
+MAX_REPORT_ATTACHMENTS = 6
 INSPECTION_IMAGE_TYPES = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP"}
+REPORT_IMAGE_TYPES = {**INSPECTION_IMAGE_TYPES, ".pdf": "PDF"}
 MEDIA_TYPES = {
     ".jpg": ("image/jpeg", "image"),
     ".jpeg": ("image/jpeg", "image"),
@@ -209,6 +220,10 @@ def _admin_required(view: Callable[..., Any]) -> Callable[..., Any]:
         "admin_moderate_review": MONITOR_ROLES,
         "admin_engagement_reports": MONITOR_ROLES,
         "admin_update_report": MONITOR_ROLES,
+        "admin_assign_control_report": MONITOR_ROLES,
+        "department_control_reports": AGENCY_ROLES,
+        "department_submit_control_report_response": AGENCY_ROLES,
+        "department_get_control_report_attachment": frozenset({"admin", "monitor", "agency"}),
         "admin_engagement_polls": MONITOR_ROLES,
         "admin_engagement_ideas": MONITOR_ROLES,
         "admin_moderate_idea": MONITOR_ROLES,
@@ -510,7 +525,7 @@ def create_public_object_review(object_id: int) -> tuple[Response, int] | Respon
 
 @civic_api.get("/api/engagement/meta")
 def public_engagement_meta() -> Response:
-    return jsonify({"report_kinds": REPORT_KINDS})
+    return jsonify({"report_kinds": REPORT_KINDS, "districts": DISTRICTS})
 
 
 @civic_api.post("/api/engagement/reports")
@@ -523,9 +538,10 @@ def create_public_control_report() -> tuple[Response, int] | Response:
     except (TypeError, ValueError):
         object_id = -1
     kind = str(payload.get("kind", "")).strip().lower()
+    district = str(payload.get("district", "")).strip()
     location = str(payload.get("location", "")).strip()[:220]
     body = str(payload.get("body", "")).strip()
-    if object_id == -1 or kind not in REPORT_KINDS or len(body) < 30 or len(body) > 2000 or (object_id is None and len(location) < 4):
+    if object_id == -1 or kind not in REPORT_KINDS or len(body) < 30 or len(body) > 2000 or (object_id is None and (len(location) < 4 or district not in DISTRICTS)):
         response = jsonify({"error": "invalid_report", "message": "Укажите место и опишите проблему минимум в 30 символах."})
         response.status_code = 400
         return _with_client_cookie(response, token, created)
@@ -538,6 +554,7 @@ def create_public_control_report() -> tuple[Response, int] | Response:
         body=body,
         ip_address=_request_ip_address(),
         client_token=token,
+        district=district,
     )
     if outcome == "object_not_found":
         response = jsonify({"error": "object_not_found"})
@@ -548,6 +565,9 @@ def create_public_control_report() -> tuple[Response, int] | Response:
             "message": "Неподтверждённую запись нельзя связывать с обращением. Укажите место вручную.",
         })
         response.status_code = 409
+    elif outcome == "invalid_district":
+        response = jsonify({"error": "invalid_district", "message": "Выберите район из списка."})
+        response.status_code = 400
     elif outcome == "duplicate":
         response = jsonify({"error": "duplicate_report", "message": "Такое сообщение уже отправлено."})
         response.status_code = 409
@@ -799,12 +819,18 @@ def admin_engagement_reports() -> Response:
     status = request.args.get("status", "")
     if status not in REPORT_STATES:
         status = ""
-    return jsonify(list_admin_reports(
+    district = request.args.get("district", "")
+    if district not in DISTRICTS:
+        district = ""
+    result = list_admin_reports(
         status=status,
+        district=district,
         query=request.args.get("q", ""),
         page=_page_arg("page", 1),
         page_size=_page_arg("page_size", 30),
-    ))
+    )
+    result["representatives"] = list_department_representatives()
+    return jsonify(result)
 
 
 @civic_api.get("/api/admin/engagement/ideas")
@@ -852,6 +878,169 @@ def admin_update_report(report_id: int) -> tuple[Response, int] | Response:
         return jsonify({"error": "report_not_found"}), 404
     _write_audit("public_report_updated", "report", report_id, f"Сообщение #{report_id}", {"status": status})
     return jsonify({"report": result})
+
+
+@civic_api.post("/api/admin/engagement/reports/<int:report_id>/assignment")
+@_admin_required
+def admin_assign_control_report(report_id: int) -> tuple[Response, int] | Response:
+    payload = _json_body()
+    try:
+        representative_id = int(payload.get("representative_id", 0))
+    except (TypeError, ValueError):
+        representative_id = 0
+    if representative_id <= 0:
+        return jsonify({"error": "representative_required"}), 400
+    outcome, result = assign_control_report(report_id, representative_id, int(_admin()["id"]))
+    if outcome == "report_not_found":
+        return jsonify({"error": "report_not_found"}), 404
+    if outcome == "representative_not_found":
+        return jsonify({"error": "representative_not_found"}), 404
+    if outcome == "report_closed":
+        return jsonify({"error": "report_closed", "message": "Закрытое обращение нельзя назначить. Сначала верните его в работу."}), 409
+    _write_audit(
+        "public_report_assigned", "report", report_id, f"Сообщение #{report_id}",
+        {"representative_id": representative_id},
+    )
+    return jsonify({"assignment": result})
+
+
+@civic_api.get("/api/department/reports")
+@_admin_required
+def department_control_reports() -> Response:
+    status = request.args.get("status", "")
+    if status not in REPORT_STATES:
+        status = ""
+    district = request.args.get("district", "")
+    if district not in DISTRICTS:
+        district = ""
+    return jsonify(list_department_reports(
+        int(_admin()["id"]),
+        status=status,
+        district=district,
+        query=request.args.get("q", ""),
+        page=_page_arg("page", 1),
+        page_size=_page_arg("page_size", 20),
+    ))
+
+
+@civic_api.post("/api/department/reports/<int:report_id>/responses")
+@_admin_required
+def department_submit_control_report_response(report_id: int) -> tuple[Response, int] | Response:
+    response_text = str(request.form.get("response", "")).strip()
+    actions_taken = str(request.form.get("actions_taken", "")).strip()
+    if not 10 <= len(response_text) <= 5000 or len(actions_taken) > 2000:
+        return jsonify({"error": "invalid_response", "message": "Ответ должен содержать от 10 до 5000 символов. Описание действий — до 2000 символов."}), 400
+
+    uploads = [item for item in request.files.getlist("files") if item and item.filename]
+    if len(uploads) > MAX_REPORT_ATTACHMENTS:
+        return jsonify({"error": "too_many_attachments", "message": "Можно приложить не больше шести файлов."}), 400
+    if request.content_length and request.content_length > MAX_REPORT_ATTACHMENT_BATCH_BYTES + 512 * 1024:
+        return jsonify({"error": "attachments_too_large", "message": "Общий размер файлов не должен превышать 30 МБ."}), 413
+
+    ready: list[dict[str, Any]] = []
+    total_bytes = 0
+    for upload in uploads:
+        incoming_name = str(upload.filename or "").replace("\\", "/").split("/")[-1]
+        extension = Path(incoming_name).suffix.lower()
+        if extension not in REPORT_IMAGE_TYPES:
+            return jsonify({"error": "invalid_attachment_type", "message": "Поддерживаются PDF, JPEG, PNG и WebP."}), 400
+        content = upload.stream.read(MAX_REPORT_ATTACHMENT_FILE_BYTES + 1)
+        if len(content) > MAX_REPORT_ATTACHMENT_FILE_BYTES:
+            return jsonify({"error": "attachment_too_large", "message": "Размер одного файла не должен превышать 15 МБ."}), 413
+        total_bytes += len(content)
+        if total_bytes > MAX_REPORT_ATTACHMENT_BATCH_BYTES:
+            return jsonify({"error": "attachments_too_large", "message": "Общий размер файлов не должен превышать 30 МБ."}), 413
+        if extension == ".pdf":
+            if not content.startswith(b"%PDF-"):
+                return jsonify({"error": "invalid_attachment_file", "message": "Файл не соответствует формату PDF."}), 400
+            content_type = "application/pdf"
+        else:
+            expected_signature = (
+                (extension in {".jpg", ".jpeg"} and content.startswith(b"\xff\xd8\xff"))
+                or (extension == ".png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
+                or (extension == ".webp" and len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP")
+            )
+            if not expected_signature:
+                return jsonify({"error": "invalid_attachment_file", "message": "Файл не соответствует выбранному формату."}), 400
+            try:
+                content = _strip_photo_metadata(content, extension)
+            except ValueError:
+                return jsonify({"error": "invalid_attachment_file", "message": "Не удалось безопасно обработать изображение."}), 400
+            content_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}[extension]
+        safe_name = secure_filename(incoming_name)[:160] or f"document{extension}"
+        ready.append({
+            "storage_key": secrets.token_hex(16) + extension,
+            "original_name": safe_name,
+            "content_type": content_type,
+            "file_size": len(content),
+            "content": content,
+        })
+
+    REPORT_RESPONSE_MEDIA_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    stored_paths: list[Path] = []
+    try:
+        for attachment in ready:
+            path = REPORT_RESPONSE_MEDIA_DIRECTORY / str(attachment["storage_key"])
+            path.write_bytes(attachment.pop("content"))
+            stored_paths.append(path)
+        outcome, result = add_control_report_response(
+            report_id,
+            int(_admin()["id"]),
+            response_text,
+            actions_taken,
+            [{key: value for key, value in item.items() if key != "content"} for item in ready],
+        )
+    except Exception:
+        for path in stored_paths:
+            path.unlink(missing_ok=True)
+        raise
+    if outcome != "saved":
+        for path in stored_paths:
+            path.unlink(missing_ok=True)
+        if outcome == "report_not_found":
+            return jsonify({"error": "report_not_found"}), 404
+        if outcome == "report_closed":
+            return jsonify({"error": "report_closed", "message": "Обращение закрыто. Свяжитесь с координатором, чтобы вернуть его в работу."}), 409
+        if outcome == "forbidden":
+            return jsonify({"error": "forbidden"}), 403
+        return jsonify({"error": outcome}), 400
+    _write_audit(
+        "agency_report_response", "report", report_id, f"Сообщение #{report_id}",
+        {"attachment_count": len(ready)},
+    )
+    return jsonify({"response": result}), 201
+
+
+@civic_api.get("/api/admin/control-report-attachments/<int:attachment_id>")
+@_admin_required
+def department_get_control_report_attachment(attachment_id: int) -> Response | tuple[Response, int]:
+    admin = _admin()
+    staff_roles = {"admin", "monitor"}
+    attachment = get_control_report_attachment(
+        attachment_id,
+        int(admin["id"]),
+        allow_all_assigned=str(admin.get("role")) in staff_roles,
+    )
+    if attachment is None:
+        return jsonify({"error": "attachment_not_found"}), 404
+    storage_key = str(attachment["storage_key"])
+    if Path(storage_key).name != storage_key:
+        return jsonify({"error": "attachment_not_found"}), 404
+    try:
+        response = send_from_directory(
+            REPORT_RESPONSE_MEDIA_DIRECTORY,
+            storage_key,
+            as_attachment=True,
+            download_name=str(attachment["original_name"] or "attachment"),
+            mimetype=str(attachment["content_type"]),
+            conditional=False,
+        )
+    except NotFound:
+        return jsonify({"error": "attachment_not_found"}), 404
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @civic_api.get("/api/admin/engagement/polls")

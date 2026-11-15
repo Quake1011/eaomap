@@ -7,7 +7,11 @@ import "./engagement-admin.css";
 type Tab = "reviews" | "reports" | "ideas" | "polls" | "results";
 type Pagination = { page: number; page_size: number; total_items: number; total_pages: number };
 type ReviewRow = { id: number; object_id: number; object_name: string; locality: string; district: string; rating: number; body: string; status: string; created_at: string; admin_response: string; object_verification_status: string };
-type ReportRow = { id: number; object_id: number | null; object_label: string; kind: string; location: string; body: string; status: string; public_update: string; internal_note: string; created_at: string; updated_at: string; object_verification_status?: string | null };
+type ReportAttachment = { id: number; original_name: string; content_type: string; file_size: number };
+type ReportResponse = { id: number; response: string; actions_taken: string; agency_name: string; author_username: string; created_at: string; attachments: ReportAttachment[] };
+type ReportEvent = { id: number; actor_label: string; event_type: string; from_status: string; to_status: string; summary: string; created_at: string };
+type Representative = { id: number; username: string; agency_name: string };
+type ReportRow = { id: number; object_id: number | null; object_label: string; kind: string; location: string; district: string; body: string; status: string; public_update: string; internal_note: string; created_at: string; updated_at: string; object_verification_status?: string | null; assigned_to: number | null; assigned_at: string; assigned_username: string | null; assigned_agency_name: string | null; events: ReportEvent[]; responses: ReportResponse[] };
 type PollOption = { id: number; label: string; votes: number; object_id: number | null };
 type Poll = { id: number; title: string; description: string; status: string; created_at: string; total_votes: number; options: PollOption[] };
 type IdeaRow = { id: number; title: string; description: string; district: string; locality: string; place: string; status: "pending" | "open" | "rejected" | "closed" | "implemented"; created_at: string; total_votes: number };
@@ -61,6 +65,7 @@ function EngagementWorkspace() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [reviews, setReviews] = useState<ReviewRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
+  const [representatives, setRepresentatives] = useState<Representative[]>([]);
   const [polls, setPolls] = useState<Poll[]>([]);
   const [ideas, setIdeas] = useState<IdeaRow[]>([]);
   const [pagination, setPagination] = useState<Pagination | null>(null);
@@ -71,6 +76,7 @@ function EngagementWorkspace() {
   const [notice, setNotice] = useState("");
   const [page, setPage] = useState(1);
   const [reportEdits, setReportEdits] = useState<Record<number, Partial<ReportRow>>>({});
+  const [reportAssignmentDrafts, setReportAssignmentDrafts] = useState<Record<number, string>>({});
   const [pollTitle, setPollTitle] = useState("");
   const [pollDescription, setPollDescription] = useState("");
   const [pollOptions, setPollOptions] = useState<PollDraftOption[]>([
@@ -104,8 +110,10 @@ function EngagementWorkspace() {
         setPagination(result.pagination || null);
       } else if (tab === "reports") {
         const params = new URLSearchParams({ status: filter, page: String(page), page_size: "30" });
-        const result = await request<Page<ReportRow>>(`/api/admin/engagement/reports?${params}`);
+        const result = await request<Page<ReportRow> & { representatives: Representative[] }>(`/api/admin/engagement/reports?${params}`);
         setReports(result.rows || []);
+        setRepresentatives(result.representatives || []);
+        setReportAssignmentDrafts((current) => Object.fromEntries((result.rows || []).map((row) => [row.id, current[row.id] ?? String(row.assigned_to || "")] )));
         setPagination(result.pagination || null);
       } else if (tab === "ideas") {
         const params = new URLSearchParams({ status: filter, page: String(page), page_size: "30" });
@@ -180,9 +188,28 @@ function EngagementWorkspace() {
         internal_note: String(edit.internal_note ?? report.internal_note ?? ""),
       }) });
       setNotice(`Статус сообщения #${report.id} обновлён.`);
+      window.dispatchEvent(new Event("eao-notifications-updated"));
       setReportEdits((current) => { const next = { ...current }; delete next[report.id]; return next; });
       await Promise.all([reload(), loadSummary()]);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось сохранить обращение"); }
+    finally { setBusyId(null); }
+  };
+
+  const assignReport = async (report: ReportRow) => {
+    const representativeId = Number(reportAssignmentDrafts[report.id] || report.assigned_to || 0);
+    if (!representativeId) {
+      setError("Выберите представителя ведомства.");
+      return;
+    }
+    setBusyId(report.id); setError(""); setNotice("");
+    try {
+      await request(`/api/admin/engagement/reports/${report.id}/assignment`, {
+        method: "POST", body: JSON.stringify({ representative_id: representativeId }),
+      });
+      setNotice(`Сообщение #${report.id} назначено представителю ведомства.`);
+      window.dispatchEvent(new Event("eao-notifications-updated"));
+      await reload();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось назначить обращение"); }
     finally { setBusyId(null); }
   };
 
@@ -297,10 +324,22 @@ function EngagementWorkspace() {
               ? ` · Обновлено ${formatDate(report.updated_at)}`
               : "";
             return <article className="engagement-item" key={report.id}>
-              <header><div><span className="engagement-item-kind">{reportKindLabels[report.kind] || report.kind}</span><h3>{report.object_label || report.location || `Сообщение #${report.id}`}</h3><small>{formatDate(report.created_at)} · #{report.id}{updatedAtLabel}</small></div><span className={`engagement-status is-${status}`}>{reportStatusLabels[status] || status}</span></header>
+              <header><div><span className="engagement-item-kind">{reportKindLabels[report.kind] || report.kind}</span><h3>{report.object_label || report.location || `Сообщение #${report.id}`}</h3><small>{report.district ? `${report.district} · ` : ""}{formatDate(report.created_at)} · #{report.id}{updatedAtLabel}</small></div><span className={`engagement-status is-${status}`}>{reportStatusLabels[status] || status}</span></header>
               {report.object_id !== null && report.object_verification_status !== "verified" && <p className="engagement-eligibility-note">Карточка объекта не подтверждена. Это обращение сохранено, но не входит в публичные показатели.</p>}
               {report.location && report.object_label && <p className="engagement-location">{report.location}</p>}
               <p className="engagement-body">{report.body}</p>
+              <div className="engagement-assignment-row">
+                <label><span>Ответственный представитель</span><select value={reportAssignmentDrafts[report.id] ?? String(report.assigned_to || "")} onChange={(event) => setReportAssignmentDrafts((current) => ({ ...current, [report.id]: event.target.value }))}>
+                  <option value="">Не назначен</option>{representatives.map((person) => <option key={person.id} value={person.id}>{person.agency_name} · {person.username}</option>)}
+                </select></label>
+                <button className="admin-primary-button" type="button" disabled={busyId === report.id || !representatives.length || !(reportAssignmentDrafts[report.id] || report.assigned_to)} onClick={() => void assignReport(report)}>{busyId === report.id ? <SpinnerGap className="spin" size={15} /> : <ArrowRight size={15} />}{report.assigned_to ? "Передать / изменить" : "Назначить ведомству"}</button>
+                {report.assigned_username && <small>Сейчас у {report.assigned_agency_name || "ведомства"}: {report.assigned_username}</small>}
+                {!representatives.length && <small>Сначала создайте учётную запись с ролью «Представитель ведомства».</small>}
+              </div>
+              {(report.events?.length || report.responses?.length) ? <details className="engagement-report-history"><summary>История и ответы · {(report.events?.length || 0) + (report.responses?.length || 0)}</summary><div>
+                {report.events?.map((item) => <article key={`event-${item.id}`}><strong>{item.summary || item.event_type}</strong><small>{item.actor_label || "Сотрудник"} · {formatDate(item.created_at)}</small></article>)}
+                {report.responses?.map((item) => <article key={`response-${item.id}`}><strong>Ответ · {item.agency_name || item.author_username || "Ведомство"}</strong><small>{item.author_username || "Представитель"} · {formatDate(item.created_at)}</small><p>{item.response}</p>{item.actions_taken && <p><b>Действия:</b> {item.actions_taken}</p>}{item.attachments?.map((attachment) => <a href={`/api/admin/control-report-attachments/${attachment.id}`} key={attachment.id}>{attachment.original_name} · {(attachment.file_size / 1024 / 1024).toFixed(1)} МБ</a>)}</article>)}
+              </div></details> : null}
               <div className="engagement-edit-grid">
                 <label><span>Статус</span><select value={String(edit.status || report.status)} onChange={(event) => setReportEdits((current) => ({ ...current, [report.id]: { ...current[report.id], status: event.target.value } }))}>{[["received", "Получено"], ["reviewing", "На проверке"], ["forwarded", "Передано ответственным"], ["resolved", "Решено"], ["closed", "Закрыто"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                 <label><span>Обновление для жителя</span><textarea rows={2} value={String(edit.public_update ?? report.public_update ?? "")} onChange={(event) => setReportEdits((current) => ({ ...current, [report.id]: { ...current[report.id], public_update: event.target.value } }))} placeholder="Текст виден только по коду обращения" /></label>

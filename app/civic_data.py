@@ -84,8 +84,14 @@ def initialize_civic_schema(connection: sqlite3.Connection) -> None:
             updated_at TEXT NOT NULL,
             public_updated_at TEXT NOT NULL DEFAULT '',
             updated_by INTEGER,
+            district TEXT NOT NULL DEFAULT '',
+            assigned_to INTEGER,
+            assigned_by INTEGER,
+            assigned_at TEXT NOT NULL DEFAULT '',
             FOREIGN KEY (object_id) REFERENCES objects(id) ON DELETE SET NULL,
-            FOREIGN KEY (updated_by) REFERENCES admins(id) ON DELETE SET NULL
+            FOREIGN KEY (updated_by) REFERENCES admins(id) ON DELETE SET NULL,
+            FOREIGN KEY (assigned_to) REFERENCES admins(id) ON DELETE SET NULL,
+            FOREIGN KEY (assigned_by) REFERENCES admins(id) ON DELETE SET NULL
         );
         CREATE INDEX IF NOT EXISTS idx_control_reports_status_created
             ON control_reports(status, created_at DESC);
@@ -95,6 +101,66 @@ def initialize_civic_schema(connection: sqlite3.Connection) -> None:
             ON control_reports(client_hash, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_control_reports_ip_created
             ON control_reports(ip_hash, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS control_report_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_id INTEGER NOT NULL,
+            actor_id INTEGER,
+            actor_label TEXT NOT NULL DEFAULT '',
+            event_type TEXT NOT NULL,
+            from_status TEXT NOT NULL DEFAULT '',
+            to_status TEXT NOT NULL DEFAULT '',
+            summary TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (report_id) REFERENCES control_reports(id) ON DELETE CASCADE,
+            FOREIGN KEY (actor_id) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_control_report_events_report
+            ON control_report_events(report_id, created_at, id);
+
+        CREATE TABLE IF NOT EXISTS control_report_responses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_id INTEGER NOT NULL,
+            author_id INTEGER,
+            agency_name TEXT NOT NULL DEFAULT '',
+            response TEXT NOT NULL,
+            actions_taken TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (report_id) REFERENCES control_reports(id) ON DELETE CASCADE,
+            FOREIGN KEY (author_id) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_control_report_responses_report
+            ON control_report_responses(report_id, created_at, id);
+
+        CREATE TABLE IF NOT EXISTS control_report_attachments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            response_id INTEGER NOT NULL,
+            storage_key TEXT NOT NULL UNIQUE,
+            original_name TEXT NOT NULL DEFAULT '',
+            content_type TEXT NOT NULL,
+            file_size INTEGER NOT NULL CHECK (file_size BETWEEN 1 AND 15728640),
+            uploaded_by INTEGER,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (response_id) REFERENCES control_report_responses(id) ON DELETE CASCADE,
+            FOREIGN KEY (uploaded_by) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_control_report_attachments_response
+            ON control_report_attachments(response_id, id);
+
+        CREATE TABLE IF NOT EXISTS admin_notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            recipient_admin_id INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL DEFAULT '',
+            entity_type TEXT NOT NULL DEFAULT '',
+            entity_id INTEGER,
+            created_at TEXT NOT NULL,
+            read_at TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (recipient_admin_id) REFERENCES admins(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_admin_notifications_recipient
+            ON admin_notifications(recipient_admin_id, read_at, created_at DESC);
 
         CREATE TABLE IF NOT EXISTS public_polls (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -180,6 +246,24 @@ def initialize_civic_schema(connection: sqlite3.Connection) -> None:
     }
     if "public_updated_at" not in report_columns:
         connection.execute("ALTER TABLE control_reports ADD COLUMN public_updated_at TEXT NOT NULL DEFAULT ''")
+    if "district" not in report_columns:
+        connection.execute("ALTER TABLE control_reports ADD COLUMN district TEXT NOT NULL DEFAULT ''")
+    if "assigned_to" not in report_columns:
+        connection.execute("ALTER TABLE control_reports ADD COLUMN assigned_to INTEGER REFERENCES admins(id) ON DELETE SET NULL")
+    if "assigned_by" not in report_columns:
+        connection.execute("ALTER TABLE control_reports ADD COLUMN assigned_by INTEGER REFERENCES admins(id) ON DELETE SET NULL")
+    if "assigned_at" not in report_columns:
+        connection.execute("ALTER TABLE control_reports ADD COLUMN assigned_at TEXT NOT NULL DEFAULT ''")
+    connection.execute(
+        """
+        UPDATE control_reports
+        SET district = COALESCE((SELECT district FROM objects WHERE objects.id = control_reports.object_id), '')
+        WHERE district = '' AND object_id IS NOT NULL
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_control_reports_assigned_status ON control_reports(assigned_to, status, created_at DESC)"
+    )
     connection.executescript(
         """
         CREATE TABLE IF NOT EXISTS beautification_ideas (
@@ -413,6 +497,12 @@ def create_public_inspection(
             """,
             (inspection_id, f"Назначена волонтёру #{volunteer_id}", coordinator_id, now),
         )
+        _add_admin_notifications(
+            connection, {volunteer_id}, kind="inspection_assigned",
+            title="Назначена общественная проверка",
+            body=f"Вам назначена проверка объекта «{str(item['name'])[:140]}».",
+            entity_type="inspection", entity_id=inspection_id,
+        )
     return inspection_id
 
 
@@ -430,7 +520,7 @@ def submit_public_inspection(
     now = utc_now_iso()
     with db_cursor(commit=True) as connection:
         row = connection.execute(
-            "SELECT status FROM public_inspections WHERE id = ? AND assigned_to = ?",
+            "SELECT status, created_by FROM public_inspections WHERE id = ? AND assigned_to = ?",
             (inspection_id, volunteer_id),
         ).fetchone()
         if not row:
@@ -459,6 +549,15 @@ def submit_public_inspection(
             VALUES (?, 'report_submitted', ?, 'submitted', 'Волонтёр передал отчёт', ?, ?)
             """,
             (inspection_id, previous, volunteer_id, now),
+        )
+        recipients = _admin_ids_for_roles(connection, ("admin", "monitor"))
+        if row["created_by"] is not None:
+            recipients.add(int(row["created_by"]))
+        _add_admin_notifications(
+            connection, recipients, kind="inspection_report_submitted",
+            title="Получен отчёт о проверке",
+            body=f"Волонтёр передал результаты проверки #{inspection_id} на рассмотрение.",
+            entity_type="inspection", entity_id=inspection_id,
         )
 
 
@@ -557,7 +656,7 @@ def review_public_inspection(
     now = utc_now_iso()
     with db_cursor(commit=True) as connection:
         row = connection.execute(
-            "SELECT status FROM public_inspections WHERE id = ?", (inspection_id,)
+            "SELECT status, assigned_to FROM public_inspections WHERE id = ?", (inspection_id,)
         ).fetchone()
         if not row:
             raise ValueError("inspection_not_found")
@@ -586,6 +685,22 @@ def review_public_inspection(
             """,
             (inspection_id, previous, status, event_note[:1200], coordinator_id, now),
         )
+        if row["assigned_to"] is not None:
+            review_titles = {
+                "confirmed": "Результаты проверки подтверждены",
+                "revision_requested": "Нужны уточнения по проверке",
+                "cancelled": "Проверка отменена",
+            }
+            review_messages = {
+                "confirmed": f"Координатор подтвердил результаты проверки #{inspection_id}.",
+                "revision_requested": f"Координатор запросил уточнения по проверке #{inspection_id}.",
+                "cancelled": f"Координатор отменил проверку #{inspection_id}.",
+            }
+            _add_admin_notifications(
+                connection, {int(row["assigned_to"])}, kind=f"inspection_{status}",
+                title=review_titles[status], body=review_messages[status],
+                entity_type="inspection", entity_id=inspection_id,
+            )
 
 
 def _client_hash(client_token: str | None) -> str:
@@ -814,9 +929,107 @@ def moderate_object_review(
     return dict(row) if row else None
 
 
+def _add_report_event(
+    connection: sqlite3.Connection,
+    *,
+    report_id: int,
+    event_type: str,
+    actor_id: int | None = None,
+    actor_label: str = "",
+    from_status: str = "",
+    to_status: str = "",
+    summary: str = "",
+) -> None:
+    if actor_id is not None and not actor_label:
+        actor = connection.execute("SELECT username FROM admins WHERE id = ?", (actor_id,)).fetchone()
+        actor_label = str(actor["username"]) if actor else "Сотрудник"
+    connection.execute(
+        """
+        INSERT INTO control_report_events
+            (report_id, actor_id, actor_label, event_type, from_status, to_status, summary, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (report_id, actor_id, actor_label[:120], event_type, from_status, to_status, summary[:500], utc_now_iso()),
+    )
+
+
+def _add_admin_notifications(
+    connection: sqlite3.Connection,
+    recipient_ids: list[int] | set[int],
+    *,
+    kind: str,
+    title: str,
+    body: str,
+    entity_type: str,
+    entity_id: int,
+) -> None:
+    now = utc_now_iso()
+    for recipient_id in sorted({int(value) for value in recipient_ids if int(value) > 0}):
+        connection.execute(
+            """
+            INSERT INTO admin_notifications
+                (recipient_admin_id, kind, title, body, entity_type, entity_id, created_at)
+            SELECT id, ?, ?, ?, ?, ?, ? FROM admins WHERE id = ?
+            """,
+            (kind, title[:180], body[:400], entity_type[:60], entity_id, now, recipient_id),
+        )
+
+
+def _admin_ids_for_roles(connection: sqlite3.Connection, roles: tuple[str, ...]) -> set[int]:
+    if not roles:
+        return set()
+    placeholders = ",".join("?" for _ in roles)
+    rows = connection.execute(
+        f"SELECT id FROM admins WHERE role IN ({placeholders})", roles
+    ).fetchall()
+    return {int(row["id"]) for row in rows}
+
+
+def _control_report_responses(connection: sqlite3.Connection, report_id: int) -> list[dict[str, Any]]:
+    rows = connection.execute(
+        """
+        SELECT cr.id, cr.report_id, cr.author_id, cr.agency_name, cr.response,
+               cr.actions_taken, cr.created_at, a.username AS author_username
+        FROM control_report_responses cr
+        LEFT JOIN admins a ON a.id = cr.author_id
+        WHERE cr.report_id = ?
+        ORDER BY cr.created_at, cr.id
+        """,
+        (report_id,),
+    ).fetchall()
+    responses: list[dict[str, Any]] = []
+    for row in rows:
+        response = dict(row)
+        response["attachments"] = [
+            dict(attachment)
+            for attachment in connection.execute(
+                """
+                SELECT id, original_name, content_type, file_size, created_at
+                FROM control_report_attachments WHERE response_id = ? ORDER BY id
+                """,
+                (int(row["id"]),),
+            ).fetchall()
+        ]
+        responses.append(response)
+    return responses
+
+
+def _control_report_events(connection: sqlite3.Connection, report_id: int) -> list[dict[str, Any]]:
+    return [
+        dict(row)
+        for row in connection.execute(
+            """
+            SELECT id, actor_label, event_type, from_status, to_status, summary, created_at
+            FROM control_report_events WHERE report_id = ? ORDER BY created_at, id
+            """,
+            (report_id,),
+        ).fetchall()
+    ]
+
+
 def submit_control_report(
     *, receipt_code: str, object_id: int | None, kind: str, location: str,
-    body: str, ip_address: str | None, client_token: str | None,
+    body: str, ip_address: str | None, client_token: str | None, district: str = "",
 ) -> tuple[str, int | None]:
     if kind not in REPORT_KINDS:
         raise ValueError("invalid_report_kind")
@@ -827,15 +1040,19 @@ def submit_control_report(
     now = utc_now_iso()
     with db_cursor(commit=True) as connection:
         object_label = ""
+        report_district = str(district or "").strip()
         if object_id is not None:
             row = connection.execute(
-                "SELECT name, verification_status FROM objects WHERE id = ?", (object_id,)
+                "SELECT name, verification_status, district FROM objects WHERE id = ?", (object_id,)
             ).fetchone()
             if not row:
                 return "object_not_found", None
             if str(row["verification_status"] or "") != "verified":
                 return "object_not_verified", None
             object_label = str(row["name"])
+            report_district = str(row["district"] or "").strip()
+        elif report_district not in DISTRICTS:
+            return "invalid_district", None
         recent_client = int(connection.execute(
             "SELECT COUNT(*) FROM control_reports WHERE client_hash = ? AND created_at >= ?",
             (client_hash, _iso_after(hours=1)),
@@ -859,14 +1076,24 @@ def submit_control_report(
         cursor = connection.execute(
             """
             INSERT INTO control_reports
-                (receipt_hash, object_id, object_label, kind, location, body, status,
+                (receipt_hash, object_id, object_label, kind, location, district, body, status,
                  client_hash, ip_hash, created_at, updated_at, public_updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?)
             """,
-            (_receipt_hash(receipt_code), object_id, object_label, kind, location[:220], body,
+            (_receipt_hash(receipt_code), object_id, object_label, kind, location[:220], report_district, body,
              client_hash, ip_hash, now, now, now),
         )
         report_id = int(cursor.lastrowid)
+        _add_report_event(
+            connection, report_id=report_id, event_type="created", actor_label="Житель",
+            to_status="received", summary="Сообщение зарегистрировано",
+        )
+        _add_admin_notifications(
+            connection, _admin_ids_for_roles(connection, ("admin", "monitor")),
+            kind="report_received", title="Новое сообщение жителя",
+            body=f"Получено сообщение #{report_id} для первичной проверки.",
+            entity_type="control_report", entity_id=report_id,
+        )
     return "created", report_id
 
 
@@ -877,7 +1104,7 @@ def get_control_report_status(receipt_code: str) -> dict[str, Any] | None:
     with db_cursor() as connection:
         row = connection.execute(
             """
-            SELECT id, object_label, kind, location, status, public_update, created_at,
+            SELECT id, object_label, kind, location, district, status, public_update, created_at,
                    COALESCE(NULLIF(public_updated_at, ''), created_at) AS public_updated_at
             FROM control_reports WHERE receipt_hash = ?
             """,
@@ -887,7 +1114,7 @@ def get_control_report_status(receipt_code: str) -> dict[str, Any] | None:
 
 
 def list_admin_reports(
-    *, status: str = "", query: str = "", page: int = 1, page_size: int = 30,
+    *, status: str = "", district: str = "", query: str = "", page: int = 1, page_size: int = 30,
 ) -> dict[str, Any]:
     safe_page, safe_size = _page_values(page, page_size)
     filters: list[str] = []
@@ -895,25 +1122,43 @@ def list_admin_reports(
     if status in REPORT_STATES:
         filters.append("r.status = ?")
         values.append(status)
+    if district in DISTRICTS:
+        filters.append("COALESCE(NULLIF(r.district, ''), o.district, '') = ?")
+        values.append(district)
     if query.strip():
         term = f"%{query.strip()[:100]}%"
-        filters.append("(r.body LIKE ? OR r.object_label LIKE ? OR r.location LIKE ?)")
-        values.extend([term, term, term])
+        filters.append("(r.body LIKE ? OR r.object_label LIKE ? OR r.location LIKE ? OR r.district LIKE ?)")
+        values.extend([term, term, term, term])
     where = " WHERE " + " AND ".join(filters) if filters else ""
     with db_cursor() as connection:
-        total = int(connection.execute("SELECT COUNT(*) FROM control_reports r" + where, values).fetchone()[0])
+        total = int(connection.execute(
+            "SELECT COUNT(*) FROM control_reports r LEFT JOIN objects o ON o.id = r.object_id" + where,
+            values,
+        ).fetchone()[0])
         rows = connection.execute(
             """
             SELECT r.id, r.object_id, r.object_label, r.kind, r.location, r.body, r.status,
                    r.public_update, r.internal_note, r.created_at, r.updated_at,
+                   COALESCE(NULLIF(r.district, ''), o.district, '') AS district,
+                   r.assigned_to, r.assigned_by, r.assigned_at,
+                   assigned.username AS assigned_username, assigned.agency_name AS assigned_agency_name,
+                   assigning.username AS assigned_by_username,
                    o.verification_status AS object_verification_status
             FROM control_reports r
             LEFT JOIN objects o ON o.id = r.object_id
+            LEFT JOIN admins assigned ON assigned.id = r.assigned_to
+            LEFT JOIN admins assigning ON assigning.id = r.assigned_by
             """ + where + " ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
             [*values, safe_size, (safe_page - 1) * safe_size],
         ).fetchall()
+        result_rows = []
+        for row in rows:
+            item = dict(row)
+            item["events"] = _control_report_events(connection, int(row["id"]))
+            item["responses"] = _control_report_responses(connection, int(row["id"]))
+            result_rows.append(item)
     return {
-        "rows": [dict(row) for row in rows],
+        "rows": result_rows,
         "pagination": {
             "page": safe_page, "page_size": safe_size, "total_items": total,
             "total_pages": max(1, (total + safe_size - 1) // safe_size),
@@ -928,6 +1173,13 @@ def update_control_report(
         raise ValueError("invalid_report_status")
     now = utc_now_iso()
     with db_cursor(commit=True) as connection:
+        previous = connection.execute(
+            "SELECT status, assigned_to FROM control_reports WHERE id = ?", (report_id,)
+        ).fetchone()
+        if not previous:
+            return None
+        previous_status = str(previous["status"])
+        assigned_to = int(previous["assigned_to"]) if previous["assigned_to"] is not None else None
         cursor = connection.execute(
             """
             UPDATE control_reports
@@ -945,11 +1197,299 @@ def update_control_report(
         )
         if cursor.rowcount == 0:
             return None
+        if previous_status != status:
+            _add_report_event(
+                connection, report_id=report_id, event_type="status_changed", actor_id=admin_id,
+                from_status=previous_status, to_status=status,
+                summary="Координатор обновил статус обращения",
+            )
+            if assigned_to is not None:
+                _add_admin_notifications(
+                    connection, {assigned_to}, kind="report_status_changed",
+                    title="Обновлён статус обращения",
+                    body=f"Статус сообщения #{report_id} изменён координатором.",
+                    entity_type="control_report", entity_id=report_id,
+                )
         row = connection.execute(
             "SELECT id, object_id, object_label, status, updated_at FROM control_reports WHERE id = ?",
             (report_id,),
         ).fetchone()
     return dict(row) if row else None
+
+
+def list_department_representatives() -> list[dict[str, Any]]:
+    with db_cursor() as connection:
+        rows = connection.execute(
+            "SELECT id, username, agency_name FROM admins WHERE role = 'agency' ORDER BY agency_name COLLATE NOCASE, username COLLATE NOCASE"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def assign_control_report(report_id: int, representative_id: int, coordinator_id: int) -> tuple[str, dict[str, Any] | None]:
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        representative = connection.execute(
+            "SELECT id, username, agency_name FROM admins WHERE id = ? AND role = 'agency'",
+            (representative_id,),
+        ).fetchone()
+        if not representative:
+            return "representative_not_found", None
+        report = connection.execute(
+            "SELECT id, status, assigned_to FROM control_reports WHERE id = ?", (report_id,)
+        ).fetchone()
+        if not report:
+            return "report_not_found", None
+        previous_status = str(report["status"])
+        if previous_status in {"resolved", "closed"}:
+            return "report_closed", None
+        previous_assignee = int(report["assigned_to"]) if report["assigned_to"] is not None else None
+        connection.execute(
+            """
+            UPDATE control_reports
+            SET assigned_to = ?, assigned_by = ?, assigned_at = ?, status = 'forwarded',
+                updated_at = ?, updated_by = ?,
+                public_updated_at = CASE WHEN status != 'forwarded' THEN ? ELSE public_updated_at END
+            WHERE id = ?
+            """,
+            (representative_id, coordinator_id, now, now, coordinator_id, now, report_id),
+        )
+        event_type = "reassigned" if previous_assignee is not None and previous_assignee != representative_id else "assigned"
+        _add_report_event(
+            connection, report_id=report_id, event_type=event_type, actor_id=coordinator_id,
+            from_status=previous_status, to_status="forwarded",
+            summary=f"Назначено ведомству «{str(representative['agency_name'])[:160]}»",
+        )
+        recipients = {representative_id}
+        if previous_assignee is not None and previous_assignee != representative_id:
+            recipients.add(previous_assignee)
+        _add_admin_notifications(
+            connection, recipients, kind="report_assigned",
+            title="Назначено новое обращение",
+            body=f"Вам назначено сообщение #{report_id}.",
+            entity_type="control_report", entity_id=report_id,
+        )
+        row = connection.execute(
+            """
+            SELECT r.id, r.status, r.assigned_to, r.assigned_at, a.username AS assigned_username,
+                   a.agency_name AS assigned_agency_name
+            FROM control_reports r LEFT JOIN admins a ON a.id = r.assigned_to WHERE r.id = ?
+            """,
+            (report_id,),
+        ).fetchone()
+    return "assigned", dict(row) if row else None
+
+
+def list_department_reports(
+    representative_id: int,
+    *,
+    status: str = "",
+    district: str = "",
+    query: str = "",
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    safe_page, safe_size = _page_values(page, page_size)
+    filters = ["r.assigned_to = ?"]
+    values: list[Any] = [representative_id]
+    if status in REPORT_STATES:
+        filters.append("r.status = ?")
+        values.append(status)
+    if district in DISTRICTS:
+        filters.append("COALESCE(NULLIF(r.district, ''), o.district, '') = ?")
+        values.append(district)
+    if query.strip():
+        term = f"%{query.strip()[:100]}%"
+        filters.append("(r.body LIKE ? OR r.object_label LIKE ? OR r.location LIKE ?)")
+        values.extend([term, term, term])
+    where = " WHERE " + " AND ".join(filters)
+    with db_cursor() as connection:
+        summary_row = connection.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN r.status IN ('received', 'reviewing', 'forwarded') THEN 1 ELSE 0 END) AS active,
+                   SUM(CASE WHEN r.status = 'forwarded' AND NOT EXISTS (
+                       SELECT 1 FROM control_report_responses rr WHERE rr.report_id = r.id
+                   ) THEN 1 ELSE 0 END) AS awaiting_response,
+                   SUM(CASE WHEN r.status = 'resolved' THEN 1 ELSE 0 END) AS resolved,
+                   SUM(CASE WHEN r.status = 'closed' THEN 1 ELSE 0 END) AS closed
+            FROM control_reports r WHERE r.assigned_to = ?
+            """,
+            (representative_id,),
+        ).fetchone()
+        total = int(connection.execute(
+            "SELECT COUNT(*) FROM control_reports r LEFT JOIN objects o ON o.id = r.object_id" + where,
+            values,
+        ).fetchone()[0])
+        rows = connection.execute(
+            """
+            SELECT r.id, r.object_id, r.object_label, r.kind, r.location, r.body, r.status,
+                   r.created_at, r.updated_at, r.assigned_at,
+                   COALESCE(NULLIF(r.district, ''), o.district, '') AS district,
+                   o.locality AS object_locality, o.verification_status AS object_verification_status
+            FROM control_reports r
+            LEFT JOIN objects o ON o.id = r.object_id
+            """ + where + " ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+            [*values, safe_size, (safe_page - 1) * safe_size],
+        ).fetchall()
+        result_rows = []
+        for row in rows:
+            item = dict(row)
+            item["events"] = _control_report_events(connection, int(row["id"]))
+            item["responses"] = _control_report_responses(connection, int(row["id"]))
+            result_rows.append(item)
+    return {
+        "rows": result_rows,
+        "districts": list(DISTRICTS),
+        "summary": {key: int(summary_row[key] or 0) for key in ("total", "active", "awaiting_response", "resolved", "closed")},
+        "pagination": {
+            "page": safe_page, "page_size": safe_size, "total_items": total,
+            "total_pages": max(1, (total + safe_size - 1) // safe_size),
+        },
+    }
+
+
+def add_control_report_response(
+    report_id: int,
+    author_id: int,
+    response: str,
+    actions_taken: str,
+    attachments: list[dict[str, Any]],
+) -> tuple[str, dict[str, Any] | None]:
+    clean_response = str(response or "").strip()
+    clean_actions = str(actions_taken or "").strip()
+    if not 10 <= len(clean_response) <= 5000 or len(clean_actions) > 2000:
+        return "invalid_response", None
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        account = connection.execute(
+            "SELECT role, agency_name, username FROM admins WHERE id = ?", (author_id,)
+        ).fetchone()
+        if not account or str(account["role"]) != "agency":
+            return "forbidden", None
+        report = connection.execute(
+            "SELECT assigned_to, assigned_by, status FROM control_reports WHERE id = ?", (report_id,)
+        ).fetchone()
+        if not report:
+            return "report_not_found", None
+        if report["assigned_to"] is None or int(report["assigned_to"]) != author_id:
+            return "forbidden", None
+        if str(report["status"]) in {"resolved", "closed"}:
+            return "report_closed", None
+        cursor = connection.execute(
+            """
+            INSERT INTO control_report_responses
+                (report_id, author_id, agency_name, response, actions_taken, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (report_id, author_id, str(account["agency_name"] or ""), clean_response, clean_actions, now),
+        )
+        response_id = int(cursor.lastrowid)
+        for attachment in attachments:
+            connection.execute(
+                """
+                INSERT INTO control_report_attachments
+                    (response_id, storage_key, original_name, content_type, file_size, uploaded_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    response_id, str(attachment["storage_key"]), str(attachment["original_name"])[:180],
+                    str(attachment["content_type"]), int(attachment["file_size"]), author_id, now,
+                ),
+            )
+        connection.execute(
+            "UPDATE control_reports SET updated_at = ?, updated_by = ? WHERE id = ?",
+            (now, author_id, report_id),
+        )
+        _add_report_event(
+            connection, report_id=report_id, event_type="agency_response", actor_id=author_id,
+            summary="Представитель ведомства передал ответ и информацию о действиях",
+        )
+        assigned_by = int(report["assigned_by"]) if report["assigned_by"] is not None else None
+        recipients = {assigned_by} if assigned_by is not None else _admin_ids_for_roles(connection, ("admin", "monitor"))
+        _add_admin_notifications(
+            connection, recipients, kind="report_response_received",
+            title="Получен ответ ведомства",
+            body=f"По сообщению #{report_id} поступил ответ. Проверьте его перед обновлением статуса жителя.",
+            entity_type="control_report", entity_id=report_id,
+        )
+        saved = connection.execute(
+            """
+            SELECT cr.id, cr.report_id, cr.author_id, cr.agency_name, cr.response,
+                   cr.actions_taken, cr.created_at, a.username AS author_username
+            FROM control_report_responses cr LEFT JOIN admins a ON a.id = cr.author_id
+            WHERE cr.id = ?
+            """,
+            (response_id,),
+        ).fetchone()
+        result = dict(saved) if saved else None
+        if result is not None:
+            result["attachments"] = [
+                dict(row) for row in connection.execute(
+                    "SELECT id, original_name, content_type, file_size, created_at FROM control_report_attachments WHERE response_id = ? ORDER BY id",
+                    (response_id,),
+                ).fetchall()
+            ]
+    return "saved", result
+
+
+def get_control_report_attachment(
+    attachment_id: int, user_id: int, *, allow_all_assigned: bool = False,
+) -> dict[str, Any] | None:
+    with db_cursor() as connection:
+        row = connection.execute(
+            """
+            SELECT a.id, a.storage_key, a.original_name, a.content_type, a.file_size,
+                   r.assigned_to, r.id AS report_id
+            FROM control_report_attachments a
+            JOIN control_report_responses rr ON rr.id = a.response_id
+            JOIN control_reports r ON r.id = rr.report_id
+            WHERE a.id = ?
+            """,
+            (attachment_id,),
+        ).fetchone()
+    if not row:
+        return None
+    if not allow_all_assigned and (row["assigned_to"] is None or int(row["assigned_to"]) != user_id):
+        return None
+    return dict(row)
+
+
+def list_admin_notifications(admin_id: int, limit: int = 30) -> dict[str, Any]:
+    safe_limit = max(1, min(60, int(limit)))
+    with db_cursor() as connection:
+        unread_count = int(connection.execute(
+            "SELECT COUNT(*) FROM admin_notifications WHERE recipient_admin_id = ? AND read_at = ''",
+            (admin_id,),
+        ).fetchone()[0])
+        rows = connection.execute(
+            """
+            SELECT id, kind, title, body, entity_type, entity_id, created_at, read_at
+            FROM admin_notifications WHERE recipient_admin_id = ?
+            ORDER BY created_at DESC, id DESC LIMIT ?
+            """,
+            (admin_id, safe_limit),
+        ).fetchall()
+    return {"rows": [dict(row) for row in rows], "unread_count": unread_count}
+
+
+def mark_admin_notifications_read(admin_id: int, notification_ids: list[int] | None = None) -> int:
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        if notification_ids:
+            ids = sorted({int(value) for value in notification_ids if int(value) > 0})[:100]
+            if not ids:
+                return 0
+            placeholders = ",".join("?" for _ in ids)
+            cursor = connection.execute(
+                f"UPDATE admin_notifications SET read_at = ? WHERE recipient_admin_id = ? AND read_at = '' AND id IN ({placeholders})",
+                [now, admin_id, *ids],
+            )
+        else:
+            cursor = connection.execute(
+                "UPDATE admin_notifications SET read_at = ? WHERE recipient_admin_id = ? AND read_at = ''",
+                (now, admin_id),
+            )
+    return int(cursor.rowcount)
 
 
 def _poll_payload(connection: sqlite3.Connection, poll: sqlite3.Row, client_hash: str = "") -> dict[str, Any]:

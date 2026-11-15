@@ -266,7 +266,7 @@ export function sendObjectReview(id: number, rating: number, body: string): Prom
   return sendJson(`/api/objects/${id}/reviews`, { rating, body });
 }
 
-export function submitControlReport(payload: { object_id?: number; kind: string; location: string; body: string }): Promise<{ id: number; receipt_code: string; status: string }> {
+export function submitControlReport(payload: { object_id?: number; kind: string; district?: string; location: string; body: string }): Promise<{ id: number; receipt_code: string; status: string }> {
   return sendJson("/api/engagement/reports", payload);
 }
 

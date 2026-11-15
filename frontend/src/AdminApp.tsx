@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowSquareOut,
   Buildings,
+  BellSimple,
   CalendarBlank,
   ChartBar,
   ChatCircleDots,
@@ -31,10 +32,12 @@ import {
 import type { MapObject, MapPhoto } from "./api";
 import EngagementWorkspace from "./EngagementWorkspace";
 import InspectionsWorkspace from "./InspectionsWorkspace";
+import DepartmentWorkspace from "./DepartmentWorkspace";
 
-type AdminRole = "admin" | "editor" | "monitor" | "volunteer";
-type AdminUser = { id: number; username: string; role: AdminRole };
+type AdminRole = "admin" | "editor" | "monitor" | "volunteer" | "agency";
+type AdminUser = { id: number; username: string; role: AdminRole; agency_name?: string };
 type AdminAccount = AdminUser & { created_at: string };
+type AdminNotification = { id: number; kind: string; title: string; body: string; entity_type: string; entity_id: number | null; created_at: string; read_at: string };
 type AdminMeta = { categories: string[]; districts: string[]; statuses: string[] };
 type AuditOptions = { admins: AdminUser[]; actions: string[]; entity_types: string[]; districts: string[]; categories: string[]; statuses: string[] };
 type Pagination = { page: number; page_size: number; total_items: number; total_pages: number };
@@ -53,21 +56,24 @@ type AuditRow = {
   status: string;
   details: unknown;
 };
-type ViewName = "overview" | "objects" | "categories" | "accounts" | "audit" | "engagement" | "inspections" | "editor";
+type ViewName = "overview" | "objects" | "categories" | "accounts" | "audit" | "engagement" | "inspections" | "department" | "editor";
 const roleLabels: Record<AdminRole, string> = {
   admin: "Администратор",
   editor: "Редактор объектов",
   monitor: "Модератор обращений",
   volunteer: "Волонтёр",
+  agency: "Представитель ведомства",
 };
 const roleViews: Record<AdminRole, readonly ViewName[]> = {
   admin: ["overview", "objects", "categories", "accounts", "audit", "engagement", "inspections", "editor"],
   editor: ["overview", "objects", "editor"],
   monitor: ["overview", "audit", "engagement", "inspections"],
   volunteer: ["inspections"],
+  agency: ["department"],
 };
 function roleDefaultView(role: AdminRole, editingId: number | null): ViewName {
   if (role === "volunteer") return "inspections";
+  if (role === "agency") return "department";
   if (role === "monitor") return "engagement";
   if (role === "editor") return editingId === null ? "objects" : "editor";
   return editingId === null ? "overview" : "editor";
@@ -330,6 +336,12 @@ function AdminApp() {
   const [newAccountUsername, setNewAccountUsername] = useState("");
   const [newAccountPassword, setNewAccountPassword] = useState("");
   const [newAccountRole, setNewAccountRole] = useState<AdminRole>("editor");
+  const [newAccountAgency, setNewAccountAgency] = useState("");
+  const [accountAgencyDrafts, setAccountAgencyDrafts] = useState<Record<number, string>>({});
+  const [notificationRows, setNotificationRows] = useState<AdminNotification[]>([]);
+  const [notificationUnread, setNotificationUnread] = useState(0);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
 
   const editorDirty = Boolean(editor && editorBaseline && JSON.stringify(editor) !== JSON.stringify(editorBaseline));
   const requestView = (nextView: ViewName) => {
@@ -377,7 +389,7 @@ function AdminApp() {
     apiRequest<AdminResponse>("/api/admin/meta", { signal: controller.signal })
       .then((result) => setMeta({ categories: result.categories || [], districts: result.districts || [], statuses: result.statuses || [] }))
       .catch((error) => { if ((error as Error).name !== "AbortError") setPageError(readableError(error)); });
-    if (user.role !== "volunteer") {
+    if (["admin", "editor", "monitor"].includes(user.role)) {
       apiRequest<AdminResponse>("/api/admin/monitoring", { signal: controller.signal })
         .then((result) => setMonitoring(result.monitoring))
         .catch((error) => { if ((error as Error).name !== "AbortError") setPageError(readableError(error)); });
@@ -385,6 +397,34 @@ function AdminApp() {
       setMonitoring(null);
     }
     return () => controller.abort();
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) {
+      setNotificationRows([]);
+      setNotificationUnread(0);
+      return;
+    }
+    let active = true;
+    const load = () => {
+      setNotificationsLoading(true);
+      apiRequest<{ rows: AdminNotification[]; unread_count: number }>("/api/admin/notifications")
+        .then((result) => {
+          if (!active) return;
+          setNotificationRows(result.rows || []);
+          setNotificationUnread(Number(result.unread_count || 0));
+        })
+        .catch(() => undefined)
+        .finally(() => { if (active) setNotificationsLoading(false); });
+    };
+    load();
+    const timer = window.setInterval(() => { if (!document.hidden) load(); }, 60_000);
+    window.addEventListener("eao-notifications-updated", load);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("eao-notifications-updated", load);
+    };
   }, [user]);
 
   useEffect(() => {
@@ -428,6 +468,7 @@ function AdminApp() {
         const rows = result.accounts || [];
         setAccounts(rows);
         setAccountRoleDrafts(Object.fromEntries(rows.map((account) => [account.id, account.role])));
+        setAccountAgencyDrafts(Object.fromEntries(rows.map((account) => [account.id, account.agency_name || ""])));
       })
       .catch((error) => { if ((error as Error).name !== "AbortError") setPageError(readableError(error)); })
       .finally(() => { if (!controller.signal.aborted) setAccountsBusy(false); });
@@ -704,6 +745,7 @@ function AdminApp() {
     const rows = result.accounts || [];
     setAccounts(rows);
     setAccountRoleDrafts(Object.fromEntries(rows.map((account) => [account.id, account.role])));
+    setAccountAgencyDrafts(Object.fromEntries(rows.map((account) => [account.id, account.agency_name || ""])));
   };
 
   const createAccount = async (event: FormEvent) => {
@@ -713,11 +755,17 @@ function AdminApp() {
     try {
       await apiRequest("/api/admin/accounts", {
         method: "POST",
-        body: JSON.stringify({ username: newAccountUsername, password: newAccountPassword, role: newAccountRole }),
+        body: JSON.stringify({
+          username: newAccountUsername,
+          password: newAccountPassword,
+          role: newAccountRole,
+          ...(newAccountRole === "agency" ? { agency_name: newAccountAgency } : {}),
+        }),
       });
       setNewAccountUsername("");
       setNewAccountPassword("");
       setNewAccountRole("editor");
+      setNewAccountAgency("");
       await refreshAccounts();
       setNotice("Учётная запись создана");
     } catch (error) {
@@ -730,9 +778,11 @@ function AdminApp() {
   const saveAccount = async (account: AdminAccount) => {
     const role = accountRoleDrafts[account.id] ?? account.role;
     const password = accountPasswordDrafts[account.id] || "";
-    const body: { role?: AdminRole; password?: string } = {};
+    const agencyName = accountAgencyDrafts[account.id] ?? account.agency_name ?? "";
+    const body: { role?: AdminRole; password?: string; agency_name?: string } = {};
     if (role !== account.role) body.role = role;
     if (password) body.password = password;
+    if (role === "agency" && agencyName.trim() !== (account.agency_name || "")) body.agency_name = agencyName.trim();
     if (!Object.keys(body).length) return;
     setPageError("");
     setAccountSavingId(account.id);
@@ -860,10 +910,48 @@ function AdminApp() {
     setLocationResults([]);
   };
 
+  const refreshNotifications = async () => {
+    setNotificationsLoading(true);
+    try {
+      const result = await apiRequest<{ rows: AdminNotification[]; unread_count: number }>("/api/admin/notifications");
+      setNotificationRows(result.rows || []);
+      setNotificationUnread(Number(result.unread_count || 0));
+    } catch {
+      setPageError("Не удалось обновить уведомления.");
+    } finally {
+      setNotificationsLoading(false);
+    }
+  };
+
+  const markAllNotificationsRead = async () => {
+    try {
+      await apiRequest("/api/admin/notifications/read", { method: "POST", body: "{}" });
+      const now = new Date().toISOString();
+      setNotificationRows((current) => current.map((item) => ({ ...item, read_at: item.read_at || now })));
+      setNotificationUnread(0);
+    } catch {
+      setPageError("Не удалось отметить уведомления прочитанными.");
+    }
+  };
+
+  const openNotification = async (item: AdminNotification) => {
+    if (!item.read_at) {
+      try {
+        await apiRequest("/api/admin/notifications/read", { method: "POST", body: JSON.stringify({ ids: [item.id] }) });
+        setNotificationRows((current) => current.map((row) => row.id === item.id ? { ...row, read_at: new Date().toISOString() } : row));
+        setNotificationUnread((count) => Math.max(0, count - 1));
+      } catch { /* Keep the notification available if marking it fails. */ }
+    }
+    setNotificationsOpen(false);
+    if (item.entity_type === "control_report") requestView(user?.role === "agency" ? "department" : "engagement");
+    else if (item.entity_type === "inspection") requestView("inspections");
+  };
+
   const navItems: Array<{ key: ViewName; label: string; icon: typeof ChartBar; roles: readonly AdminRole[] }> = [
     { key: "overview", label: "Обзор", icon: ChartBar, roles: ["admin", "editor", "monitor"] },
     { key: "objects", label: "Объекты", icon: Buildings, roles: ["admin", "editor"] },
     { key: "engagement", label: "Участие жителей", icon: ChatCircleDots, roles: ["admin", "monitor"] },
+    { key: "department", label: "Обращения ведомства", icon: Buildings, roles: ["agency"] },
     { key: "inspections", label: "Общественные проверки", icon: Flag, roles: ["admin", "monitor", "volunteer"] },
     { key: "categories", label: "Категории", icon: FolderOpen, roles: ["admin"] },
     { key: "accounts", label: "Доступы команды", icon: UsersThree, roles: ["admin"] },
@@ -1110,8 +1198,9 @@ function AdminApp() {
         <div className="admin-account-create-fields">
           <label className="admin-field">Логин<input value={newAccountUsername} onChange={(event) => setNewAccountUsername(event.target.value)} autoComplete="off" minLength={3} maxLength={32} pattern="[A-Za-z0-9_.-]{3,32}" placeholder="Например, ivan.petrov" required /></label>
           <label className="admin-field">Временный пароль<input type="password" value={newAccountPassword} onChange={(event) => setNewAccountPassword(event.target.value)} autoComplete="new-password" minLength={12} maxLength={256} required /></label>
-          <label className="admin-field">Роль<select value={newAccountRole} onChange={(event) => setNewAccountRole(event.target.value as AdminRole)}><option value="editor">Редактор объектов</option><option value="monitor">Модератор обращений и проверок</option><option value="volunteer">Волонтёр</option><option value="admin">Администратор</option></select></label>
-          <button className="admin-primary-button" type="submit" disabled={accountsBusy || newAccountPassword.length < 12 || !newAccountUsername.trim()}>{accountsBusy ? <SpinnerGap className="spin" size={16} /> : <Plus size={16} />} Создать доступ</button>
+          <label className="admin-field">Роль<select value={newAccountRole} onChange={(event) => setNewAccountRole(event.target.value as AdminRole)}><option value="editor">Редактор объектов</option><option value="monitor">Модератор обращений и проверок</option><option value="volunteer">Волонтёр</option><option value="agency">Представитель ведомства</option><option value="admin">Администратор</option></select></label>
+          {newAccountRole === "agency" && <label className="admin-field admin-account-agency-field">Ведомство<input value={newAccountAgency} onChange={(event) => setNewAccountAgency(event.target.value)} maxLength={180} placeholder="Например, управление дорожного хозяйства" required /></label>}
+          <button className="admin-primary-button" type="submit" disabled={accountsBusy || newAccountPassword.length < 12 || !newAccountUsername.trim() || (newAccountRole === "agency" && !newAccountAgency.trim())}>{accountsBusy ? <SpinnerGap className="spin" size={16} /> : <Plus size={16} />} Создать доступ</button>
         </div>
         <p className="admin-account-hint">Логин — 3–32 латинских символа, цифры, точка, дефис или подчёркивание. Пароль — 12–256 символов.</p>
       </form>
@@ -1121,14 +1210,16 @@ function AdminApp() {
           <div className="admin-account-rows">{accounts.map((account) => {
             const role = accountRoleDrafts[account.id] ?? account.role;
             const passwordDraft = accountPasswordDrafts[account.id] || "";
+            const agencyDraft = accountAgencyDrafts[account.id] ?? account.agency_name ?? "";
             const isSelf = account.id === user?.id;
             const isSaving = accountSavingId === account.id;
-            const hasChanges = role !== account.role || Boolean(passwordDraft);
-            return <article className="admin-account-row" key={account.id}>
+            const hasChanges = role !== account.role || Boolean(passwordDraft) || (role === "agency" && agencyDraft.trim() !== (account.agency_name || ""));
+            return <article className={`admin-account-row${role === "agency" ? " is-agency" : ""}`} key={account.id}>
               <div className="admin-account-identity"><span className="admin-avatar">{account.username.slice(0, 1).toLocaleUpperCase("ru")}</span><div><strong>{account.username}{isSelf && <i>Вы</i>}</strong><small>Добавлен {formatDate(account.created_at)}</small></div></div>
-              <label className="admin-field">Роль<select value={role} disabled={isSelf || isSaving} onChange={(event) => setAccountRoleDrafts((current) => ({ ...current, [account.id]: event.target.value as AdminRole }))}><option value="editor">Редактор объектов</option><option value="monitor">Модератор обращений и проверок</option><option value="volunteer">Волонтёр</option><option value="admin">Администратор</option></select></label>
+              <label className="admin-field">Роль<select value={role} disabled={isSelf || isSaving} onChange={(event) => setAccountRoleDrafts((current) => ({ ...current, [account.id]: event.target.value as AdminRole }))}><option value="editor">Редактор объектов</option><option value="monitor">Модератор обращений и проверок</option><option value="volunteer">Волонтёр</option><option value="agency">Представитель ведомства</option><option value="admin">Администратор</option></select></label>
+              {role === "agency" && <label className="admin-field admin-account-agency-field">Ведомство<input value={agencyDraft} disabled={isSaving} maxLength={180} placeholder="Название ведомства" onChange={(event) => setAccountAgencyDrafts((current) => ({ ...current, [account.id]: event.target.value }))} /></label>}
               <label className="admin-field">Новый пароль<input type="password" value={passwordDraft} autoComplete="new-password" minLength={12} maxLength={256} placeholder="Оставьте пустым без изменений" onChange={(event) => setAccountPasswordDrafts((current) => ({ ...current, [account.id]: event.target.value }))} /></label>
-              <div className="admin-account-actions"><button className="admin-secondary-button" type="button" disabled={!hasChanges || isSaving || (Boolean(passwordDraft) && passwordDraft.length < 12)} onClick={() => void saveAccount(account)}>{isSaving ? <SpinnerGap className="spin" size={15} /> : <FloppyDisk size={15} />} Сохранить</button><button className="admin-icon-button is-danger" type="button" disabled={isSelf || isSaving} onClick={() => void removeAccount(account)} aria-label={`Удалить учётную запись ${account.username}`} title={isSelf ? "Нельзя удалить свою учётную запись" : "Отозвать доступ"}><Trash size={16} /></button></div>
+              <div className="admin-account-actions"><button className="admin-secondary-button" type="button" disabled={!hasChanges || isSaving || (Boolean(passwordDraft) && passwordDraft.length < 12) || (role === "agency" && !agencyDraft.trim())} onClick={() => void saveAccount(account)}>{isSaving ? <SpinnerGap className="spin" size={15} /> : <FloppyDisk size={15} />} Сохранить</button><button className="admin-icon-button is-danger" type="button" disabled={isSelf || isSaving} onClick={() => void removeAccount(account)} aria-label={`Удалить учётную запись ${account.username}`} title={isSelf ? "Нельзя удалить свою учётную запись" : "Отозвать доступ"}><Trash size={16} /></button></div>
             </article>;
           })}</div>
         )}
@@ -1161,7 +1252,7 @@ function AdminApp() {
     </div>
   );
 
-  const viewTitle = { overview: "Обзор", objects: "Объекты", categories: "Категории", accounts: "Доступы команды", audit: "Журнал действий", engagement: "Участие жителей", inspections: "Общественные проверки", editor: "Редактирование объекта" }[view];
+  const viewTitle = { overview: "Обзор", objects: "Объекты", categories: "Категории", accounts: "Доступы команды", audit: "Журнал действий", engagement: "Участие жителей", inspections: "Общественные проверки", department: "Обращения ведомства", editor: "Редактирование объекта" }[view];
   return (
     <main className="admin-shell">
       <aside className="admin-sidebar">
@@ -1171,14 +1262,20 @@ function AdminApp() {
         <div className="admin-sidebar-bottom"><a href="/"><MapPin size={16} /> Открыть карту <ArrowSquareOut size={14} /></a><div><span className="admin-avatar">{user.username.slice(0, 1).toLocaleUpperCase("ru")}</span><span><strong>{user.username}</strong><small>{roleLabels[user.role]}</small></span><button type="button" onClick={logout} aria-label="Выйти"><SignOut size={17} /></button></div></div>
       </aside>
       <section className="admin-main-area">
-        <header className="admin-topbar"><div><span>ЕАО</span><i>/</i><strong>{viewTitle}</strong></div><div className="admin-topbar-actions"><span className="admin-system-state"><i /> База данных доступна</span><a href="/">К карте <ArrowSquareOut size={14} /></a></div></header>
+        <header className="admin-topbar"><div><span>ЕАО</span><i>/</i><strong>{viewTitle}</strong></div><div className="admin-topbar-actions"><span className="admin-system-state"><i /> База данных доступна</span><div className="admin-notification-control">
+          <button className="admin-notification-trigger" type="button" aria-label={`Уведомления, непрочитанных: ${notificationUnread}`} aria-expanded={notificationsOpen} onClick={() => { const next = !notificationsOpen; setNotificationsOpen(next); if (next) void refreshNotifications(); }}><BellSimple size={17} weight="regular" />{notificationUnread > 0 && <i>{notificationUnread > 99 ? "99+" : notificationUnread}</i>}</button>
+          {notificationsOpen && <section className="admin-notification-popover" aria-label="Уведомления команды"><header><div><strong>Уведомления</strong><small>{notificationUnread ? `${notificationUnread} непрочитано` : "Все сообщения прочитаны"}</small></div><button type="button" disabled={!notificationUnread} onClick={() => void markAllNotificationsRead()}>Прочитать все</button></header><div className="admin-notification-list">
+            {notificationsLoading && notificationRows.length === 0 ? <div className="admin-notification-empty"><SpinnerGap className="spin" size={17} /> Загружаем уведомления</div> : notificationRows.length === 0 ? <div className="admin-notification-empty">Новых событий пока нет.</div> : notificationRows.map((item) => <button className={`admin-notification-item${item.read_at ? "" : " is-unread"}`} key={item.id} type="button" onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><time dateTime={item.created_at}>{formatDate(item.created_at)}</time></button>)}
+          </div></section>}
+        </div><a href="/">К карте <ArrowSquareOut size={14} /></a></div></header>
         <div className="admin-page-content">
           {pageError && <div className="admin-alert is-error" role="alert"><span>{pageError}</span><button type="button" onClick={() => setPageError("")} aria-label="Закрыть"><X size={15} /></button></div>}
           {notice && <div className="admin-alert is-success" role="status"><Check size={15} /><span>{notice}</span><button type="button" onClick={() => setNotice("")} aria-label="Закрыть"><X size={15} /></button></div>}
           {view === "overview" && renderOverview()}
           {view === "objects" && renderObjects()}
           {view === "engagement" && <EngagementWorkspace />}
-          {view === "inspections" && <InspectionsWorkspace role={user.role} />}
+          {view === "inspections" && <InspectionsWorkspace role={user.role === "volunteer" ? "volunteer" : user.role === "monitor" ? "monitor" : "admin"} />}
+          {view === "department" && <DepartmentWorkspace agencyName={user.agency_name || "Ведомство"} />}
           {view === "editor" && renderEditor()}
           {view === "categories" && renderCategories()}
           {view === "accounts" && renderAccounts()}

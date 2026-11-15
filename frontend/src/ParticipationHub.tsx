@@ -62,6 +62,7 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
   const [ideasPage, setIdeasPage] = useState(1);
   const [ideasPagination, setIdeasPagination] = useState({ page: 1, page_size: 12, total_items: 0, total_pages: 1 });
   const [districts, setDistricts] = useState<string[]>([]);
+  const [reportDistrict, setReportDistrict] = useState("");
   const [busyIdeaId, setBusyIdeaId] = useState<number | null>(null);
   const [ideaTitle, setIdeaTitle] = useState("");
   const [ideaDescription, setIdeaDescription] = useState("");
@@ -112,6 +113,7 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
         setIdeasPagination(result.pagination);
         setDistricts(result.districts || []);
         setIdeaDistrict((current) => current || result.districts?.[0] || "");
+        setReportDistrict((current) => current || result.districts?.[0] || "");
       })
       .catch((reason: unknown) => setIdeasError(readableError(reason)))
       .finally(() => setIdeasLoading(false));
@@ -132,6 +134,7 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
       const result = await submitControlReport({
         ...(objectLinked && canLinkInitialObject && initialObject ? { object_id: initialObject.db_id } : {}),
         kind,
+        district: objectLinked && canLinkInitialObject ? "" : reportDistrict,
         location,
         body: body.trim(),
       });
@@ -339,14 +342,17 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
                 <p className="participation-intro">Опишите проблему на объекте. Сообщение увидят операторы мониторинга; личные данные в тексте не публикуются.</p>
                 {canLinkInitialObject && initialObject && <label className="participation-check"><input type="checkbox" checked={objectLinked} onChange={(event) => setObjectLinked(event.target.checked)} /><span>Связать с объектом «{initialObject.name}»</span></label>}
                 {initialObject && !canLinkInitialObject && <div className="participation-unverified-note">Эта карточка ещё не подтверждена. Сообщение будет отправлено по указанному месту без привязки к записи.</div>}
-                {(!canLinkInitialObject || !objectLinked) && <label><span>Место или адрес <b>*</b></span><div className="participation-input-with-icon"><MapPin size={16} /><input value={location} onChange={(event) => setLocation(event.target.value)} minLength={4} maxLength={220} required placeholder="Населённый пункт, улица или ориентир" /></div></label>}
+                {(!canLinkInitialObject || !objectLinked) && <>
+                  <label><span>Район <b>*</b></span><select value={reportDistrict} onChange={(event) => setReportDistrict(event.target.value)} required><option value="">Выберите район</option>{districts.map((value) => <option key={value}>{value}</option>)}</select></label>
+                  <label><span>Место или адрес <b>*</b></span><div className="participation-input-with-icon"><MapPin size={16} /><input value={location} onChange={(event) => setLocation(event.target.value)} minLength={4} maxLength={220} required placeholder="Населённый пункт, улица или ориентир" /></div></label>
+                </>}
                 <label><span>Тип сообщения</span><select value={kind} onChange={(event) => setKind(event.target.value)}>{reportKinds.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                 <label><span>Что произошло? <b>*</b></span><textarea value={body} onChange={(event) => setBody(event.target.value)} minLength={30} maxLength={2000} rows={5} required placeholder="Опишите, что именно вызывает вопрос, и когда вы это заметили." /><small>{body.length}/2000 · минимум 30 символов</small></label>
                 <div className="participation-privacy-note">
                   <span>Не указывайте ФИО, телефон, документы и сведения о других людях. Файл к сообщению прикрепить нельзя.</span>
                   <a href="/privacy" target="_blank" rel="noreferrer">Как используются сообщения</a>
                 </div>
-                <button type="submit" className="participation-primary" disabled={reportBusy || body.trim().length < 30 || (!objectLinked && location.trim().length < 4)}>{reportBusy ? <SpinnerGap className="spin" size={16} /> : <ArrowRight size={16} />}Отправить сообщение</button>
+                <button type="submit" className="participation-primary" disabled={reportBusy || body.trim().length < 30 || ((!objectLinked || !canLinkInitialObject) && (!reportDistrict || location.trim().length < 4))}>{reportBusy ? <SpinnerGap className="spin" size={16} /> : <ArrowRight size={16} />}Отправить сообщение</button>
               </form>
             )}
         </div>

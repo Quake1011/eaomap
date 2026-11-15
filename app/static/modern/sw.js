@@ -1,5 +1,5 @@
-const BUILD_VERSION = "0484264086d3";
-const CACHE_SEQUENCE = "1794745581932-0484264086d3";
+const BUILD_VERSION = "8c191648b3fe";
+const CACHE_SEQUENCE = "1794748641341-8c191648b3fe";
 const SHELL_CACHE = `eao-map-shell-v11-${CACHE_SEQUENCE}`;
 const ASSET_CACHE = `eao-map-assets-v11-${CACHE_SEQUENCE}`;
 const APP_SHELL = ["/", "/static/modern/manifest.webmanifest", "/icons/eao-192.png", "/icons/eao-512.png"];
