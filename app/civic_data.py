@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.database import COUNTED_COORDINATE_METHODS, DISTRICTS, db_cursor, hash_feedback_client_token, hash_feedback_ip, list_poll_project_candidates, utc_now_iso
 
@@ -13,6 +15,7 @@ REPORT_STATES = {"received", "reviewing", "forwarded", "resolved", "closed"}
 POLL_STATES = {"draft", "open", "closed"}
 IDEA_STATES = {"pending", "open", "rejected", "closed", "implemented"}
 PROJECT_ACTIVITY_STATES = {"pending", "confirmed", "rejected"}
+INSPECTION_STATES = {"assigned", "submitted", "revision_requested", "confirmed", "cancelled"}
 PROJECT_ACTIVITY_KINDS = {
     "publication": "Публикация о проекте",
     "volunteer_training": "Обучение волонтёров",
@@ -218,12 +221,371 @@ def initialize_civic_schema(connection: sqlite3.Connection) -> None:
             ON beautification_idea_votes(client_hash, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_beautification_idea_votes_ip_created
             ON beautification_idea_votes(ip_hash, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS public_inspections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            object_id INTEGER,
+            object_label TEXT NOT NULL,
+            title TEXT NOT NULL,
+            instructions TEXT NOT NULL DEFAULT '',
+            due_date TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'assigned'
+                CHECK (status IN ('assigned', 'submitted', 'revision_requested', 'confirmed', 'cancelled')),
+            assigned_to INTEGER,
+            created_by INTEGER,
+            report_body TEXT NOT NULL DEFAULT '',
+            evidence_url TEXT NOT NULL DEFAULT '',
+            coordinator_note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            submitted_at TEXT,
+            confirmed_at TEXT,
+            reviewed_by INTEGER,
+            reviewed_at TEXT,
+            FOREIGN KEY (object_id) REFERENCES objects(id) ON DELETE SET NULL,
+            FOREIGN KEY (assigned_to) REFERENCES admins(id) ON DELETE SET NULL,
+            FOREIGN KEY (created_by) REFERENCES admins(id) ON DELETE SET NULL,
+            FOREIGN KEY (reviewed_by) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_public_inspections_status_due
+            ON public_inspections(status, due_date);
+        CREATE INDEX IF NOT EXISTS idx_public_inspections_assignee
+            ON public_inspections(assigned_to, status, due_date);
+
+        CREATE TABLE IF NOT EXISTS public_inspection_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            inspection_id INTEGER NOT NULL,
+            action TEXT NOT NULL,
+            from_status TEXT NOT NULL DEFAULT '',
+            to_status TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            actor_id INTEGER,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (inspection_id) REFERENCES public_inspections(id) ON DELETE CASCADE,
+            FOREIGN KEY (actor_id) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_public_inspection_events_inspection
+            ON public_inspection_events(inspection_id, created_at, id);
+
+        CREATE TABLE IF NOT EXISTS public_inspection_attachments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            inspection_id INTEGER NOT NULL,
+            storage_key TEXT NOT NULL UNIQUE,
+            original_name TEXT NOT NULL,
+            content_type TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            uploaded_by INTEGER,
+            uploaded_at TEXT NOT NULL,
+            FOREIGN KEY (inspection_id) REFERENCES public_inspections(id) ON DELETE CASCADE,
+            FOREIGN KEY (uploaded_by) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_public_inspection_attachments_inspection
+            ON public_inspection_attachments(inspection_id, uploaded_at, id);
         """
     )
 
 
 def _iso_after(hours: int = 0, days: int = 0) -> str:
     return (datetime.now(UTC) - timedelta(hours=hours, days=days)).isoformat()
+
+
+def list_inspection_volunteers() -> list[dict[str, Any]]:
+    with db_cursor() as connection:
+        rows = connection.execute(
+            "SELECT id, username FROM admins WHERE role = 'volunteer' ORDER BY username COLLATE NOCASE"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_admin_inspections(*, volunteer_id: int | None = None) -> list[dict[str, Any]]:
+    where = " WHERE i.assigned_to = ?" if volunteer_id is not None else ""
+    values: list[Any] = [volunteer_id] if volunteer_id is not None else []
+    with db_cursor() as connection:
+        rows = connection.execute(
+            """
+            SELECT i.*, o.locality AS object_locality, o.district AS object_district,
+                   a.username AS volunteer_username, c.username AS coordinator_username,
+                   r.username AS reviewer_username
+            FROM public_inspections i
+            LEFT JOIN objects o ON o.id = i.object_id
+            LEFT JOIN admins a ON a.id = i.assigned_to
+            LEFT JOIN admins c ON c.id = i.created_by
+            LEFT JOIN admins r ON r.id = i.reviewed_by
+            """ + where + """
+            ORDER BY CASE i.status
+                WHEN 'submitted' THEN 0 WHEN 'assigned' THEN 1
+                WHEN 'revision_requested' THEN 2 WHEN 'confirmed' THEN 3 ELSE 4 END,
+                i.due_date ASC, i.id DESC
+            LIMIT 500
+            """,
+            values,
+        ).fetchall()
+        inspections = [dict(row) for row in rows]
+        if not inspections:
+            return []
+        ids = [int(row["id"]) for row in inspections]
+        placeholders = ",".join("?" for _ in ids)
+        events = connection.execute(
+            f"""
+            SELECT e.inspection_id, e.action, e.from_status, e.to_status, e.note,
+                   e.created_at, a.username AS actor_username
+            FROM public_inspection_events e
+            LEFT JOIN admins a ON a.id = e.actor_id
+            WHERE e.inspection_id IN ({placeholders})
+            ORDER BY e.created_at, e.id
+            """,
+            ids,
+        ).fetchall()
+        attachments = connection.execute(
+            f"""
+            SELECT id, inspection_id, original_name, content_type, size_bytes, uploaded_at
+            FROM public_inspection_attachments
+            WHERE inspection_id IN ({placeholders})
+            ORDER BY uploaded_at, id
+            """,
+            ids,
+        ).fetchall()
+    by_id = {int(item["id"]): item for item in inspections}
+    for item in inspections:
+        item["history"] = []
+    for event in events:
+        by_id[int(event["inspection_id"])]["history"].append({
+            key: event[key]
+            for key in ("action", "from_status", "to_status", "note", "created_at", "actor_username")
+        })
+    for item in inspections:
+        item["attachments"] = []
+    for attachment in attachments:
+        by_id[int(attachment["inspection_id"])]["attachments"].append({
+            key: attachment[key]
+            for key in ("id", "original_name", "content_type", "size_bytes", "uploaded_at")
+        })
+    return inspections
+
+
+def create_public_inspection(
+    *, object_id: int, title: str, instructions: str, due_date: str,
+    volunteer_id: int, coordinator_id: int,
+) -> int:
+    clean_title = " ".join(str(title or "").split())
+    clean_instructions = str(instructions or "").strip()
+    clean_due_date = str(due_date or "").strip()
+    if not clean_title or len(clean_title) > 160:
+        raise ValueError("invalid_inspection_title")
+    if len(clean_instructions) > 1600:
+        raise ValueError("invalid_inspection_instructions")
+    try:
+        date.fromisoformat(clean_due_date)
+    except ValueError as error:
+        raise ValueError("invalid_inspection_due_date") from error
+
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        item = connection.execute(
+            "SELECT id, name, verification_status, coordinate_method FROM objects WHERE id = ?",
+            (object_id,),
+        ).fetchone()
+        if not item:
+            raise ValueError("inspection_object_not_found")
+        if str(item["verification_status"] or "") != "verified" or str(item["coordinate_method"] or "") not in COUNTED_COORDINATE_METHODS:
+            raise ValueError("inspection_object_not_verified")
+        volunteer = connection.execute(
+            "SELECT id FROM admins WHERE id = ? AND role = 'volunteer'", (volunteer_id,)
+        ).fetchone()
+        if not volunteer:
+            raise ValueError("inspection_volunteer_not_found")
+        cursor = connection.execute(
+            """
+            INSERT INTO public_inspections
+                (object_id, object_label, title, instructions, due_date, status,
+                 assigned_to, created_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'assigned', ?, ?, ?, ?)
+            """,
+            (object_id, str(item["name"]), clean_title, clean_instructions[:1600], clean_due_date,
+             volunteer_id, coordinator_id, now, now),
+        )
+        inspection_id = int(cursor.lastrowid)
+        connection.execute(
+            """
+            INSERT INTO public_inspection_events
+                (inspection_id, action, from_status, to_status, note, actor_id, created_at)
+            VALUES (?, 'assigned', '', 'assigned', ?, ?, ?)
+            """,
+            (inspection_id, f"Назначена волонтёру #{volunteer_id}", coordinator_id, now),
+        )
+    return inspection_id
+
+
+def submit_public_inspection(
+    *, inspection_id: int, volunteer_id: int, report_body: str, evidence_url: str = "",
+) -> None:
+    clean_report = str(report_body or "").strip()
+    clean_url = str(evidence_url or "").strip()
+    if not 30 <= len(clean_report) <= 5000:
+        raise ValueError("invalid_inspection_report")
+    if clean_url:
+        parsed = urlsplit(clean_url)
+        if parsed.scheme != "https" or not parsed.netloc or len(clean_url) > 500:
+            raise ValueError("invalid_inspection_evidence_url")
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        row = connection.execute(
+            "SELECT status FROM public_inspections WHERE id = ? AND assigned_to = ?",
+            (inspection_id, volunteer_id),
+        ).fetchone()
+        if not row:
+            raise ValueError("inspection_not_found")
+        previous = str(row["status"])
+        if previous not in {"assigned", "revision_requested"}:
+            raise ValueError("inspection_wrong_state")
+        report_pdf_count = int(connection.execute(
+            "SELECT COUNT(*) FROM public_inspection_attachments WHERE inspection_id = ? AND content_type = 'application/pdf'",
+            (inspection_id,),
+        ).fetchone()[0])
+        if report_pdf_count < 1:
+            raise ValueError("inspection_pdf_required")
+        connection.execute(
+            """
+            UPDATE public_inspections
+            SET status = 'submitted', report_body = ?, evidence_url = ?, updated_at = ?, submitted_at = ?
+            WHERE id = ?
+            """,
+            (clean_report[:5000], clean_url, now, now, inspection_id),
+        )
+        connection.execute(
+            """
+            INSERT INTO public_inspection_events
+                (inspection_id, action, from_status, to_status, note, actor_id, created_at)
+            VALUES (?, 'report_submitted', ?, 'submitted', 'Волонтёр передал отчёт', ?, ?)
+            """,
+            (inspection_id, previous, volunteer_id, now),
+        )
+
+
+def add_public_inspection_attachments(
+    *, inspection_id: int, volunteer_id: int, attachments: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    if not attachments or len(attachments) > 6:
+        raise ValueError("invalid_inspection_attachments")
+    allowed_types = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
+    total_bytes = 0
+    for item in attachments:
+        content_type = str(item.get("content_type", ""))
+        size_bytes = int(item.get("size_bytes", 0))
+        storage_key = str(item.get("storage_key", ""))
+        original_name = str(item.get("original_name", "")).strip()
+        if content_type not in allowed_types or not 0 < size_bytes <= 15 * 1024 * 1024:
+            raise ValueError("invalid_inspection_attachment")
+        if not re.fullmatch(r"[0-9a-f]{32}\.(pdf|jpg|jpeg|png|webp)", storage_key):
+            raise ValueError("invalid_inspection_attachment")
+        if not original_name or len(original_name) > 160:
+            raise ValueError("invalid_inspection_attachment")
+        total_bytes += size_bytes
+    if total_bytes > 30 * 1024 * 1024:
+        raise ValueError("inspection_attachments_too_large")
+
+    now = utc_now_iso()
+    created: list[dict[str, Any]] = []
+    with db_cursor(commit=True) as connection:
+        row = connection.execute(
+            "SELECT status FROM public_inspections WHERE id = ? AND assigned_to = ?",
+            (inspection_id, volunteer_id),
+        ).fetchone()
+        if not row:
+            raise ValueError("inspection_not_found")
+        if str(row["status"]) not in {"assigned", "revision_requested"}:
+            raise ValueError("inspection_wrong_state")
+        existing = connection.execute(
+            "SELECT COUNT(*) AS total, SUM(CASE WHEN content_type = 'application/pdf' THEN 1 ELSE 0 END) AS pdfs FROM public_inspection_attachments WHERE inspection_id = ?",
+            (inspection_id,),
+        ).fetchone()
+        if int(existing["total"] or 0) + len(attachments) > 6:
+            raise ValueError("inspection_attachments_limit")
+        if int(existing["pdfs"] or 0) + sum(str(item["content_type"]) == "application/pdf" for item in attachments) > 1:
+            raise ValueError("inspection_pdf_limit")
+        for item in attachments:
+            cursor = connection.execute(
+                """
+                INSERT INTO public_inspection_attachments
+                    (inspection_id, storage_key, original_name, content_type, size_bytes, uploaded_by, uploaded_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (inspection_id, str(item["storage_key"]), str(item["original_name"]),
+                 str(item["content_type"]), int(item["size_bytes"]), volunteer_id, now),
+            )
+            created.append({"id": int(cursor.lastrowid), "original_name": str(item["original_name"])})
+        connection.execute(
+            """
+            INSERT INTO public_inspection_events
+                (inspection_id, action, from_status, to_status, note, actor_id, created_at)
+            VALUES (?, 'evidence_uploaded', ?, ?, ?, ?, ?)
+            """,
+            (inspection_id, str(row["status"]), str(row["status"]), f"Добавлено материалов: {len(attachments)}", volunteer_id, now),
+        )
+    return created
+
+
+def get_public_inspection_attachment(
+    *, attachment_id: int, actor_id: int, actor_role: str,
+) -> dict[str, Any] | None:
+    where_scope = "" if actor_role in {"admin", "monitor"} else " AND i.assigned_to = ?"
+    values: list[Any] = [attachment_id]
+    if where_scope:
+        values.append(actor_id)
+    with db_cursor() as connection:
+        row = connection.execute(
+            """
+            SELECT a.id, a.inspection_id, a.storage_key, a.original_name, a.content_type,
+                   a.size_bytes, a.uploaded_at
+            FROM public_inspection_attachments a
+            JOIN public_inspections i ON i.id = a.inspection_id
+            WHERE a.id = ?
+            """ + where_scope,
+            values,
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def review_public_inspection(
+    *, inspection_id: int, coordinator_id: int, status: str, note: str = "",
+) -> None:
+    if status not in {"confirmed", "revision_requested", "cancelled"}:
+        raise ValueError("invalid_inspection_review_status")
+    clean_note = str(note or "").strip()
+    if len(clean_note) > 1200:
+        raise ValueError("invalid_inspection_review_note")
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        row = connection.execute(
+            "SELECT status FROM public_inspections WHERE id = ?", (inspection_id,)
+        ).fetchone()
+        if not row:
+            raise ValueError("inspection_not_found")
+        previous = str(row["status"])
+        if previous != "submitted":
+            raise ValueError("inspection_wrong_state")
+        connection.execute(
+            """
+            UPDATE public_inspections
+            SET status = ?, coordinator_note = ?, updated_at = ?, reviewed_by = ?, reviewed_at = ?,
+                confirmed_at = CASE WHEN ? = 'confirmed' THEN ? ELSE NULL END
+            WHERE id = ?
+            """,
+            (status, clean_note[:1200], now, coordinator_id, now, status, now, inspection_id),
+        )
+        event_note = clean_note or {
+            "confirmed": "Координатор подтвердил результаты проверки",
+            "revision_requested": "Координатор запросил уточнения",
+            "cancelled": "Координатор отменил проверку",
+        }[status]
+        connection.execute(
+            """
+            INSERT INTO public_inspection_events
+                (inspection_id, action, from_status, to_status, note, actor_id, created_at)
+            VALUES (?, 'coordinator_review', ?, ?, ?, ?, ?)
+            """,
+            (inspection_id, previous, status, event_note[:1200], coordinator_id, now),
+        )
 
 
 def _client_hash(client_token: str | None) -> str:
@@ -907,6 +1269,7 @@ def get_public_annual_results() -> list[dict[str, Any]]:
             "reports_received": 0,
             "reports_resolved": 0,
             "resolution_rate": 0.0,
+            "confirmed_inspections": 0,
             "approved_reviews": 0,
             "average_rating": 0.0,
             "published_ideas": 0,
@@ -986,6 +1349,19 @@ def get_public_annual_results() -> list[dict[str, Any]]:
                 continue
             results[year]["reports_received"] = int(row["total"] or 0)
             results[year]["reports_resolved"] = int(row["resolved"] or 0)
+
+        inspection_rows = connection.execute(
+            """
+            SELECT SUBSTR(confirmed_at, 1, 4) AS year, COUNT(*) AS total
+            FROM public_inspections
+            WHERE status = 'confirmed' AND confirmed_at IS NOT NULL AND confirmed_at != ''
+            GROUP BY SUBSTR(confirmed_at, 1, 4)
+            """
+        ).fetchall()
+        for row in inspection_rows:
+            year = target_year(row["year"])
+            if year is not None:
+                results[year]["confirmed_inspections"] = int(row["total"] or 0)
 
         idea_rows = connection.execute(
             """
@@ -1101,6 +1477,15 @@ def get_admin_engagement_summary() -> dict[str, Any]:
         activity_pending = int(connection.execute(
             "SELECT COUNT(*) FROM project_activities WHERE status = 'pending'"
         ).fetchone()[0])
+        inspections = connection.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN status = 'assigned' THEN 1 ELSE 0 END) AS assigned,
+                   SUM(CASE WHEN status = 'submitted' THEN 1 ELSE 0 END) AS submitted,
+                   SUM(CASE WHEN status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed
+            FROM public_inspections
+            """
+        ).fetchone()
     return {
         "reviews": {
             "total": int(review["total"] or 0), "pending": int(review["pending"] or 0),
@@ -1124,7 +1509,13 @@ def get_admin_engagement_summary() -> dict[str, Any]:
             "pending": activity_pending,
             "targets": PROJECT_ACTIVITY_TARGETS,
         },
-        "targets": {"reviews": 1000, "public_checks": 50},
+        "inspections": {
+            "total": int(inspections["total"] or 0),
+            "assigned": int(inspections["assigned"] or 0),
+            "submitted": int(inspections["submitted"] or 0),
+            "confirmed": int(inspections["confirmed"] or 0),
+        },
+        "targets": {"reviews": 1000, "control_reports": 50, "public_checks": 50},
     }
 
 

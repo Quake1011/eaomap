@@ -7,7 +7,7 @@ import urllib.error
 
 from flask import Blueprint, Response, current_app, g, jsonify, request, session
 
-from app.access_control import ADMIN_ONLY, ALL_ROLES, EDITOR_ROLES, MONITOR_ROLES, current_admin, role_allows
+from app.access_control import ADMIN_ONLY, ALL_ROLES, EDITOR_ROLES, MONITOR_ROLES, STAFF_ROLES, current_admin, role_allows
 
 from app.data_access import (
     DISTRICTS,
@@ -67,15 +67,18 @@ def _admin_api_roles(endpoint: str, method: str) -> frozenset[str]:
         "admin_api.admin_session",
         "admin_api.admin_logout",
         "admin_api.admin_meta",
-        "admin_api.admin_monitoring",
-        "admin_api.admin_objects",
-        "admin_api.admin_object_detail",
     }:
         return ALL_ROLES
+    if endpoint in {
+        "admin_api.admin_monitoring",
+    }:
+        return STAFF_ROLES
+    if endpoint in {"admin_api.admin_objects", "admin_api.admin_object_detail"}:
+        return EDITOR_ROLES
     if endpoint == "admin_api.admin_audit":
         return MONITOR_ROLES
     if endpoint == "admin_api.admin_categories":
-        return ALL_ROLES if method == "GET" else ADMIN_ONLY
+        return STAFF_ROLES if method == "GET" else ADMIN_ONLY
     if endpoint in {
         "admin_api.admin_object_create",
         "admin_api.admin_object_update",

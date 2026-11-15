@@ -7,6 +7,7 @@ import {
   ChatCircleDots,
   CheckCircle,
   ClipboardText,
+  Flag,
   HandHeart,
   Lightbulb,
   Megaphone,
@@ -183,7 +184,7 @@ function PublicResults() {
 
               <div className="public-results-annual-table-wrap" role="region" aria-label="Годовая динамика показателей" tabIndex={0}>
                 <table className="public-results-annual-table">
-                  <thead><tr><th scope="col">Год</th><th scope="col">Объекты</th><th scope="col">Завершено</th><th scope="col">Сообщения · решено</th><th scope="col">Средняя оценка</th><th scope="col">Идеи · голоса</th><th scope="col" title="Публикации, обученные волонтёры, партнёры">Публикации · обучение · партнёры</th></tr></thead>
+                  <thead><tr><th scope="col">Год</th><th scope="col">Объекты</th><th scope="col">Завершено</th><th scope="col">Сообщения · решено</th><th scope="col">Проверки</th><th scope="col">Средняя оценка</th><th scope="col">Идеи · голоса</th><th scope="col" title="Публикации, обученные волонтёры, партнёры">Публикации · обучение · партнёры</th></tr></thead>
                   <tbody>
                     {annualRows.map((row: AnnualProjectResult) => (
                       <tr key={row.year} className={row.year === annualYear ? "is-selected" : undefined}>
@@ -191,6 +192,7 @@ function PublicResults() {
                         <td>{formatNumber(row.verified_objects)}</td>
                         <td>{row.verified_objects ? `${row.completion_rate.toLocaleString("ru-RU")} %` : "—"}</td>
                         <td>{row.reports_received ? `${formatNumber(row.reports_received)} · ${formatNumber(row.reports_resolved)}` : "—"}</td>
+                        <td>{row.confirmed_inspections ? formatNumber(row.confirmed_inspections) : "—"}</td>
                         <td>{row.approved_reviews ? `${row.average_rating.toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} / 5 · ${formatNumber(row.approved_reviews)}` : "—"}</td>
                         <td>{row.published_ideas || row.idea_votes ? `${formatNumber(row.published_ideas)} · ${formatNumber(row.idea_votes)}` : "—"}</td>
                         <td aria-label={`${formatNumber(row.activities?.publication || 0)} публикаций, ${formatNumber(row.activities?.volunteer_training || 0)} обученных волонтёров, ${formatNumber(row.activities?.partner_support || 0)} партнёров`}>
@@ -203,7 +205,7 @@ function PublicResults() {
                   </tbody>
                 </table>
               </div>
-              <p className="public-results-annual-note">Объекты сгруппированы по году реализации; завершённость отражает их текущий статус. Сообщения, отзывы, идеи и голоса сгруппированы по дате поступления. Для активности показаны публикации, обученные волонтёры и уникальные партнёры; тире означает отсутствие подтверждённых записей. Идеи публикуются после модерации и не являются официальным решением о благоустройстве.</p>
+              <p className="public-results-annual-note">Объекты сгруппированы по году реализации; завершённость отражает их текущий статус. Сообщения, отзывы, идеи и голоса сгруппированы по дате поступления. В колонке «Проверки» учитываются только отчёты, подтверждённые координатором; для активности показаны публикации, обученные волонтёры и уникальные партнёры. Тире означает отсутствие подтверждённых записей. Идеи публикуются после модерации и не являются официальным решением о благоустройстве.</p>
             </>}
           </section>
 
@@ -223,6 +225,13 @@ function PublicResults() {
                 <strong>{formatNumber(reports?.received ?? 0)} <small>из {formatNumber(reports?.target ?? 50)}</small></strong>
                 <ProgressLine label="Сообщения о проблемах" value={reports?.received ?? 0} target={reports?.target ?? 50} unit="сообщений" />
                 <small className="public-results-status-line">На рассмотрении {formatNumber(reports?.pending ?? 0)} · решено {formatNumber(reports?.resolved ?? 0)}</small>
+              </article>
+              <article className="public-results-metric">
+                <div className="public-results-metric-icon"><Flag size={19} /></div>
+                <span>Подтверждённые общественные проверки</span>
+                <strong>{formatNumber(data.participation.public_inspections.confirmed)} <small>из {formatNumber(data.participation.public_inspections.target)}</small></strong>
+                <ProgressLine label="Завершённые проверки" value={data.participation.public_inspections.confirmed} target={data.participation.public_inspections.target} unit="проверок" />
+                <small className="public-results-status-line">В показатель входят только отчёты, принятые координатором.</small>
               </article>
               <article className="public-results-metric">
                 <div className="public-results-metric-icon"><UsersThree size={19} /></div>

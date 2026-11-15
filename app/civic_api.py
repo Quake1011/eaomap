@@ -2,16 +2,19 @@ from __future__ import annotations
 
 from functools import wraps
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 import re
 import secrets
+from uuid import uuid4
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from flask import Blueprint, Response, g, jsonify, request, send_from_directory
+from PIL import Image, ImageOps
 from werkzeug.exceptions import NotFound
 
-from app.access_control import ALL_ROLES, EDITOR_ROLES, MONITOR_ROLES, current_admin, role_allows
+from app.access_control import EDITOR_ROLES, MONITOR_ROLES, current_admin, role_allows
 from app.civic_data import (
     IDEA_STATES,
     PROJECT_ACTIVITY_KINDS,
@@ -24,6 +27,8 @@ from app.civic_data import (
 from app.data_access import (
     create_admin_poll,
     create_project_activity,
+    create_public_inspection,
+    add_public_inspection_attachments,
     DATABASE_PATH,
     DISTRICTS,
     create_public_idea,
@@ -32,11 +37,14 @@ from app.data_access import (
     get_object_reviews,
     get_public_annual_results,
     get_public_data_readiness,
+    get_public_inspection_attachment,
+    list_admin_inspections,
     list_admin_polls,
     list_admin_project_activities,
     list_admin_ideas,
     list_admin_reports,
     list_admin_reviews,
+    list_inspection_volunteers,
     list_poll_project_candidates,
     list_public_polls,
     list_public_ideas,
@@ -45,11 +53,13 @@ from app.data_access import (
     moderate_public_idea,
     record_public_visit,
     review_project_activity,
+    review_public_inspection,
     set_admin_poll_status,
     submit_control_report,
     submit_idea_vote,
     submit_object_review,
     submit_poll_vote,
+    submit_public_inspection,
     update_control_report,
 )
 
@@ -61,6 +71,11 @@ VISITOR_COOKIE = "eao_visitor_id"
 VISITOR_COOKIE_AGE = 60 * 60 * 24 * 365
 MEDIA_DIRECTORY = Path(DATABASE_PATH).parent / "uploads" / "objects"
 MAX_MEDIA_BYTES = 15 * 1024 * 1024
+INSPECTION_MEDIA_DIRECTORY = Path(DATABASE_PATH).parent / "uploads" / "inspections"
+MAX_INSPECTION_FILE_BYTES = 15 * 1024 * 1024
+MAX_INSPECTION_BATCH_BYTES = 30 * 1024 * 1024
+MAX_INSPECTION_FILES = 6
+INSPECTION_IMAGE_TYPES = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP"}
 MEDIA_TYPES = {
     ".jpg": ("image/jpeg", "image"),
     ".jpeg": ("image/jpeg", "image"),
@@ -108,6 +123,10 @@ def public_project_results() -> Response:
                 "pending": int(reports.get("pending", 0)),
                 "forwarded": int(reports.get("forwarded", 0)),
                 "resolved": int(reports.get("resolved", 0)),
+                "target": int(engagement.get("targets", {}).get("control_reports", 50)),
+            },
+            "public_inspections": {
+                "confirmed": int(engagement.get("inspections", {}).get("confirmed", 0)),
                 "target": int(engagement.get("targets", {}).get("public_checks", 50)),
             },
             "polls": {
@@ -182,7 +201,7 @@ def record_map_visit() -> Response:
 def _admin_required(view: Callable[..., Any]) -> Callable[..., Any]:
     allowed_roles = {
         "upload_object_media": EDITOR_ROLES,
-        "admin_engagement_summary": ALL_ROLES,
+        "admin_engagement_summary": MONITOR_ROLES,
         "admin_project_activities": MONITOR_ROLES,
         "admin_create_project_activity": MONITOR_ROLES,
         "admin_review_project_activity": MONITOR_ROLES,
@@ -196,6 +215,12 @@ def _admin_required(view: Callable[..., Any]) -> Callable[..., Any]:
         "admin_poll_project_candidates": MONITOR_ROLES,
         "admin_create_poll": MONITOR_ROLES,
         "admin_change_poll": MONITOR_ROLES,
+        "admin_inspections": frozenset({"admin", "monitor", "volunteer"}),
+        "admin_create_inspection": MONITOR_ROLES,
+        "admin_submit_inspection": frozenset({"volunteer"}),
+        "admin_review_inspection": MONITOR_ROLES,
+        "admin_upload_inspection_attachments": frozenset({"volunteer"}),
+        "admin_get_inspection_attachment": frozenset({"admin", "monitor", "volunteer"}),
     }.get(view.__name__, frozenset({"admin"}))
 
     @wraps(view)
@@ -242,6 +267,33 @@ def _write_audit(action: str, entity_type: str, entity_id: int, label: str, deta
     )
 
 
+def _strip_photo_metadata(content: bytes, extension: str) -> bytes:
+    expected = INSPECTION_IMAGE_TYPES.get(extension)
+    if not expected:
+        raise ValueError("invalid_photo_type")
+    try:
+        with Image.open(BytesIO(content)) as source:
+            if source.format != expected or source.width * source.height > 40_000_000:
+                raise ValueError("invalid_photo_file")
+            oriented = ImageOps.exif_transpose(source)
+            clean = oriented.copy()
+            clean.info.clear()
+            output = BytesIO()
+            if expected == "JPEG":
+                if clean.mode not in {"RGB", "L"}:
+                    clean = clean.convert("RGB")
+                clean.save(output, format="JPEG", quality=90, optimize=True, exif=b"", icc_profile=None)
+            elif expected == "PNG":
+                clean.save(output, format="PNG", pnginfo=None, exif=b"")
+            else:
+                clean.save(output, format="WEBP", quality=88, exif=b"", xmp=b"", icc_profile=None)
+            return output.getvalue()
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError("invalid_photo_file") from error
+
+
 @civic_api.post("/api/admin/media")
 @_admin_required
 def upload_object_media() -> tuple[Response, int] | Response:
@@ -269,6 +321,11 @@ def upload_object_media() -> tuple[Response, int] | Response:
     content = upload.stream.read(MAX_MEDIA_BYTES + 1)
     if len(content) > MAX_MEDIA_BYTES:
         return jsonify({"error": "media_too_large", "message": "Файл должен быть не больше 15 МБ."}), 413
+    if kind == "image":
+        try:
+            content = _strip_photo_metadata(content, extension)
+        except ValueError:
+            return jsonify({"error": "invalid_media_file", "message": "Не удалось безопасно обработать изображение."}), 400
     MEDIA_DIRECTORY.mkdir(parents=True, exist_ok=True)
     filename = secrets.token_hex(16) + extension
     (MEDIA_DIRECTORY / filename).write_bytes(content)
@@ -280,6 +337,109 @@ def upload_object_media() -> tuple[Response, int] | Response:
     }
     _write_audit("media_upload", "media", 0, filename, {"type": kind, "bytes": len(content)})
     return jsonify({"media": media}), 201
+
+
+@civic_api.post("/api/admin/inspections/<int:inspection_id>/attachments")
+@_admin_required
+def admin_upload_inspection_attachments(inspection_id: int) -> tuple[Response, int] | Response:
+    uploads = [item for item in request.files.getlist("files") if item and item.filename]
+    if not uploads or len(uploads) > MAX_INSPECTION_FILES:
+        return jsonify({"error": "invalid_inspection_attachments"}), 400
+    if request.content_length and request.content_length > MAX_INSPECTION_BATCH_BYTES + 512 * 1024:
+        return jsonify({"error": "inspection_attachments_too_large"}), 413
+
+    ready: list[tuple[str, str, str, bytes]] = []
+    total_bytes = 0
+    for upload in uploads:
+        incoming_name = str(upload.filename or "")
+        extension = Path(incoming_name.replace("\\", "/")).suffix.lower()
+        if extension == ".pdf":
+            content_type = "application/pdf"
+        elif extension in INSPECTION_IMAGE_TYPES:
+            content_type = {
+                ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+            }[extension]
+        else:
+            return jsonify({"error": "invalid_inspection_attachment_type", "message": "Поддерживаются PDF, JPEG, PNG и WebP."}), 400
+        content = upload.stream.read(MAX_INSPECTION_FILE_BYTES + 1)
+        if len(content) > MAX_INSPECTION_FILE_BYTES:
+            return jsonify({"error": "inspection_attachments_too_large"}), 413
+        total_bytes += len(content)
+        if total_bytes > MAX_INSPECTION_BATCH_BYTES:
+            return jsonify({"error": "inspection_attachments_too_large"}), 413
+        if content_type == "application/pdf":
+            if not content.startswith(b"%PDF-"):
+                return jsonify({"error": "invalid_inspection_attachment", "message": "Файл не похож на PDF-документ."}), 400
+        else:
+            try:
+                content = _strip_photo_metadata(content, extension)
+            except ValueError:
+                return jsonify({"error": "invalid_inspection_attachment", "message": "Не удалось безопасно обработать фотографию."}), 400
+        original_name = re.sub(r"[\x00-\x1f\\/]+", "_", incoming_name).strip()[:160] or "Материал"
+        storage_key = f"{uuid4().hex}{extension}"
+        ready.append((storage_key, original_name, content_type, content))
+
+    INSPECTION_MEDIA_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    saved: list[str] = []
+    metadata = []
+    try:
+        for storage_key, original_name, content_type, content in ready:
+            (INSPECTION_MEDIA_DIRECTORY / storage_key).write_bytes(content)
+            saved.append(storage_key)
+            metadata.append({
+                "storage_key": storage_key,
+                "original_name": original_name,
+                "content_type": content_type,
+                "size_bytes": len(content),
+            })
+        created = add_public_inspection_attachments(
+            inspection_id=inspection_id,
+            volunteer_id=int(_admin()["id"]),
+            attachments=metadata,
+        )
+    except ValueError as error:
+        for storage_key in saved:
+            (INSPECTION_MEDIA_DIRECTORY / storage_key).unlink(missing_ok=True)
+        code = str(error)
+        status = 404 if code == "inspection_not_found" else 409 if code in {"inspection_wrong_state", "inspection_attachments_limit", "inspection_pdf_limit"} else 413 if code == "inspection_attachments_too_large" else 400
+        return jsonify({"error": code}), status
+    except OSError:
+        for storage_key in saved:
+            (INSPECTION_MEDIA_DIRECTORY / storage_key).unlink(missing_ok=True)
+        return jsonify({"error": "inspection_attachment_storage_error"}), 500
+
+    _write_audit(
+        "public_inspection_attachments_uploaded", "inspection", inspection_id,
+        f"Проверка #{inspection_id}", {"attachments": len(created)},
+    )
+    return jsonify({"attachments": created}), 201
+
+
+@civic_api.get("/api/admin/inspections/attachments/<int:attachment_id>")
+@_admin_required
+def admin_get_inspection_attachment(attachment_id: int) -> Response | tuple[Response, int]:
+    admin = _admin()
+    attachment = get_public_inspection_attachment(
+        attachment_id=attachment_id,
+        actor_id=int(admin["id"]),
+        actor_role=str(admin.get("role", "")),
+    )
+    if not attachment or not re.fullmatch(r"[0-9a-f]{32}\.(pdf|jpg|jpeg|png|webp)", str(attachment["storage_key"])):
+        return jsonify({"error": "attachment_not_found"}), 404
+    path = INSPECTION_MEDIA_DIRECTORY / str(attachment["storage_key"])
+    if not path.is_file():
+        return jsonify({"error": "attachment_not_found"}), 404
+    response = send_from_directory(
+        INSPECTION_MEDIA_DIRECTORY,
+        str(attachment["storage_key"]),
+        as_attachment=True,
+        download_name=str(attachment["original_name"]),
+        mimetype=str(attachment["content_type"]),
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    _write_audit("public_inspection_attachment_download", "inspection", int(attachment["inspection_id"]), f"Проверка #{attachment['inspection_id']}", {"attachment_id": attachment_id})
+    return response
 
 
 @civic_api.get("/api/media/objects/<path:filename>")
@@ -741,3 +901,105 @@ def admin_change_poll(poll_id: int) -> tuple[Response, int] | Response:
         return jsonify({"error": "poll_not_found"}), 404
     _write_audit("poll_status_change", "poll", poll_id, str(result["title"]), {"status": status})
     return jsonify({"poll": result})
+
+
+@civic_api.get("/api/admin/inspections")
+@_admin_required
+def admin_inspections() -> Response:
+    admin = _admin()
+    volunteer_id = int(admin["id"]) if str(admin.get("role")) == "volunteer" else None
+    inspections = list_admin_inspections(volunteer_id=volunteer_id)
+    if volunteer_id is not None:
+        return jsonify({"inspections": inspections, "volunteers": [], "objects": []})
+    return jsonify({
+        "inspections": inspections,
+        "volunteers": list_inspection_volunteers(),
+        "objects": list_poll_project_candidates(),
+    })
+
+
+@civic_api.post("/api/admin/inspections")
+@_admin_required
+def admin_create_inspection() -> tuple[Response, int] | Response:
+    payload = _json_body()
+    try:
+        object_id = int(payload.get("object_id", 0))
+        volunteer_id = int(payload.get("volunteer_id", 0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "invalid_payload"}), 400
+    title = str(payload.get("title", "")).strip()
+    instructions = str(payload.get("instructions", "")).strip()
+    due_date = str(payload.get("due_date", "")).strip()
+    try:
+        inspection_id = create_public_inspection(
+            object_id=object_id,
+            title=title,
+            instructions=instructions,
+            due_date=due_date,
+            volunteer_id=volunteer_id,
+            coordinator_id=int(_admin()["id"]),
+        )
+    except ValueError as error:
+        code = str(error)
+        http_status = 404 if code in {"inspection_object_not_found", "inspection_volunteer_not_found"} else 409 if code == "inspection_object_not_verified" else 400
+        return jsonify({"error": code}), http_status
+    inspection = next(
+        (item for item in list_admin_inspections() if int(item["id"]) == inspection_id),
+        None,
+    )
+    _write_audit(
+        "public_inspection_assigned", "inspection", inspection_id, title,
+        {"volunteer_id": volunteer_id, "object_id": object_id, "due_date": due_date},
+    )
+    return jsonify({"inspection": inspection}), 201
+
+
+@civic_api.patch("/api/admin/inspections/<int:inspection_id>/submit")
+@_admin_required
+def admin_submit_inspection(inspection_id: int) -> tuple[Response, int] | Response:
+    payload = _json_body()
+    try:
+        submit_public_inspection(
+            inspection_id=inspection_id,
+            volunteer_id=int(_admin()["id"]),
+            report_body=str(payload.get("report_body", "")),
+            evidence_url=str(payload.get("evidence_url", "")),
+        )
+    except ValueError as error:
+        code = str(error)
+        if code == "inspection_pdf_required":
+            return jsonify({"error": code, "message": "Перед отправкой приложите итоговый PDF-отчёт."}), 400
+        return jsonify({"error": code}), 404 if code == "inspection_not_found" else 409 if code == "inspection_wrong_state" else 400
+    inspection = next(
+        (item for item in list_admin_inspections(volunteer_id=int(_admin()["id"])) if int(item["id"]) == inspection_id),
+        None,
+    )
+    _write_audit("public_inspection_report_submitted", "inspection", inspection_id, f"Проверка #{inspection_id}", {})
+    return jsonify({"inspection": inspection})
+
+
+@civic_api.patch("/api/admin/inspections/<int:inspection_id>/review")
+@_admin_required
+def admin_review_inspection(inspection_id: int) -> tuple[Response, int] | Response:
+    payload = _json_body()
+    status = str(payload.get("status", "")).strip()
+    note = str(payload.get("note", "")).strip()
+    try:
+        review_public_inspection(
+            inspection_id=inspection_id,
+            coordinator_id=int(_admin()["id"]),
+            status=status,
+            note=note,
+        )
+    except ValueError as error:
+        code = str(error)
+        return jsonify({"error": code}), 404 if code == "inspection_not_found" else 409 if code == "inspection_wrong_state" else 400
+    inspection = next(
+        (item for item in list_admin_inspections() if int(item["id"]) == inspection_id),
+        None,
+    )
+    _write_audit(
+        "public_inspection_reviewed", "inspection", inspection_id,
+        f"Проверка #{inspection_id}", {"status": status},
+    )
+    return jsonify({"inspection": inspection})

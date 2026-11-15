@@ -121,6 +121,13 @@ if uses_remote_service():
     submit_object_review = _remote_function("submit_object_review")
     list_admin_reviews = _remote_function("list_admin_reviews")
     moderate_object_review = _remote_function("moderate_object_review")
+    list_admin_inspections = _remote_function("list_admin_inspections")
+    list_inspection_volunteers = _remote_function("list_inspection_volunteers")
+    create_public_inspection = _remote_function("create_public_inspection")
+    add_public_inspection_attachments = _remote_function("add_public_inspection_attachments")
+    get_public_inspection_attachment = _remote_function("get_public_inspection_attachment")
+    submit_public_inspection = _remote_function("submit_public_inspection")
+    review_public_inspection = _remote_function("review_public_inspection")
     submit_control_report = _remote_function("submit_control_report")
     get_control_report_status = _remote_function("get_control_report_status")
     list_admin_reports = _remote_function("list_admin_reports")
@@ -176,6 +183,13 @@ else:
     submit_object_review = local_civic_data.submit_object_review
     list_admin_reviews = local_civic_data.list_admin_reviews
     moderate_object_review = local_civic_data.moderate_object_review
+    list_admin_inspections = local_civic_data.list_admin_inspections
+    list_inspection_volunteers = local_civic_data.list_inspection_volunteers
+    create_public_inspection = local_civic_data.create_public_inspection
+    add_public_inspection_attachments = local_civic_data.add_public_inspection_attachments
+    get_public_inspection_attachment = local_civic_data.get_public_inspection_attachment
+    submit_public_inspection = local_civic_data.submit_public_inspection
+    review_public_inspection = local_civic_data.review_public_inspection
     submit_control_report = local_civic_data.submit_control_report
     get_control_report_status = local_civic_data.get_control_report_status
     list_admin_reports = local_civic_data.list_admin_reports

@@ -8,6 +8,7 @@ The public dashboard is available at `/results`. The cumulative indicators use a
 - **Localities covered:** distinct locality names among verified objects with checked coordinates. Case, punctuation, `ё/е`, and common settlement-type prefixes are normalized; the project brief sets a target of 30 localities.
 - **Completed share:** verified geocoded objects whose current status indicates completion, divided by all verified geocoded objects for that implementation year. It reflects the current status, not a historical status snapshot.
 - **Control reports:** all reports grouped by their submission year. The resolved share uses the current `resolved` status.
+- **Public inspections:** only inspection reports confirmed by a coordinator, grouped by confirmation year. A submitted message and a completed field inspection are separate indicators.
 - **Quality:** approved and published reviews grouped by submission year; the rating is their arithmetic mean.
 - **Beautification ideas:** published ideas and their platform votes, grouped by submission year. Pending and rejected submissions are excluded; votes do not represent an official public hearing or a commitment to fund the idea.
 - **Project activities:** confirmed publications, volunteer-training participants, and partner organizations are grouped by activity date. Partner support is counted once per unique partner. Annual rows show the same three values in that order; cumulative totals and campaign targets are shown separately.

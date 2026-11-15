@@ -30,8 +30,9 @@ import {
 } from "@phosphor-icons/react";
 import type { MapObject, MapPhoto } from "./api";
 import EngagementWorkspace from "./EngagementWorkspace";
+import InspectionsWorkspace from "./InspectionsWorkspace";
 
-type AdminRole = "admin" | "editor" | "monitor";
+type AdminRole = "admin" | "editor" | "monitor" | "volunteer";
 type AdminUser = { id: number; username: string; role: AdminRole };
 type AdminAccount = AdminUser & { created_at: string };
 type AdminMeta = { categories: string[]; districts: string[]; statuses: string[] };
@@ -52,18 +53,21 @@ type AuditRow = {
   status: string;
   details: unknown;
 };
-type ViewName = "overview" | "objects" | "categories" | "accounts" | "audit" | "engagement" | "editor";
+type ViewName = "overview" | "objects" | "categories" | "accounts" | "audit" | "engagement" | "inspections" | "editor";
 const roleLabels: Record<AdminRole, string> = {
   admin: "Администратор",
   editor: "Редактор объектов",
   monitor: "Модератор обращений",
+  volunteer: "Волонтёр",
 };
 const roleViews: Record<AdminRole, readonly ViewName[]> = {
-  admin: ["overview", "objects", "categories", "accounts", "audit", "engagement", "editor"],
+  admin: ["overview", "objects", "categories", "accounts", "audit", "engagement", "inspections", "editor"],
   editor: ["overview", "objects", "editor"],
-  monitor: ["overview", "audit", "engagement"],
+  monitor: ["overview", "audit", "engagement", "inspections"],
+  volunteer: ["inspections"],
 };
 function roleDefaultView(role: AdminRole, editingId: number | null): ViewName {
+  if (role === "volunteer") return "inspections";
   if (role === "monitor") return "engagement";
   if (role === "editor") return editingId === null ? "objects" : "editor";
   return editingId === null ? "overview" : "editor";
@@ -373,9 +377,13 @@ function AdminApp() {
     apiRequest<AdminResponse>("/api/admin/meta", { signal: controller.signal })
       .then((result) => setMeta({ categories: result.categories || [], districts: result.districts || [], statuses: result.statuses || [] }))
       .catch((error) => { if ((error as Error).name !== "AbortError") setPageError(readableError(error)); });
-    apiRequest<AdminResponse>("/api/admin/monitoring", { signal: controller.signal })
-      .then((result) => setMonitoring(result.monitoring))
-      .catch((error) => { if ((error as Error).name !== "AbortError") setPageError(readableError(error)); });
+    if (user.role !== "volunteer") {
+      apiRequest<AdminResponse>("/api/admin/monitoring", { signal: controller.signal })
+        .then((result) => setMonitoring(result.monitoring))
+        .catch((error) => { if ((error as Error).name !== "AbortError") setPageError(readableError(error)); });
+    } else {
+      setMonitoring(null);
+    }
     return () => controller.abort();
   }, [user]);
 
@@ -856,6 +864,7 @@ function AdminApp() {
     { key: "overview", label: "Обзор", icon: ChartBar, roles: ["admin", "editor", "monitor"] },
     { key: "objects", label: "Объекты", icon: Buildings, roles: ["admin", "editor"] },
     { key: "engagement", label: "Участие жителей", icon: ChatCircleDots, roles: ["admin", "monitor"] },
+    { key: "inspections", label: "Общественные проверки", icon: Flag, roles: ["admin", "monitor", "volunteer"] },
     { key: "categories", label: "Категории", icon: FolderOpen, roles: ["admin"] },
     { key: "accounts", label: "Доступы команды", icon: UsersThree, roles: ["admin"] },
     { key: "audit", label: "Журнал действий", icon: ClockCounterClockwise, roles: ["admin", "monitor"] },
@@ -1101,7 +1110,7 @@ function AdminApp() {
         <div className="admin-account-create-fields">
           <label className="admin-field">Логин<input value={newAccountUsername} onChange={(event) => setNewAccountUsername(event.target.value)} autoComplete="off" minLength={3} maxLength={32} pattern="[A-Za-z0-9_.-]{3,32}" placeholder="Например, ivan.petrov" required /></label>
           <label className="admin-field">Временный пароль<input type="password" value={newAccountPassword} onChange={(event) => setNewAccountPassword(event.target.value)} autoComplete="new-password" minLength={12} maxLength={256} required /></label>
-          <label className="admin-field">Роль<select value={newAccountRole} onChange={(event) => setNewAccountRole(event.target.value as AdminRole)}><option value="editor">Редактор объектов</option><option value="monitor">Модератор обращений</option><option value="admin">Администратор</option></select></label>
+          <label className="admin-field">Роль<select value={newAccountRole} onChange={(event) => setNewAccountRole(event.target.value as AdminRole)}><option value="editor">Редактор объектов</option><option value="monitor">Модератор обращений и проверок</option><option value="volunteer">Волонтёр</option><option value="admin">Администратор</option></select></label>
           <button className="admin-primary-button" type="submit" disabled={accountsBusy || newAccountPassword.length < 12 || !newAccountUsername.trim()}>{accountsBusy ? <SpinnerGap className="spin" size={16} /> : <Plus size={16} />} Создать доступ</button>
         </div>
         <p className="admin-account-hint">Логин — 3–32 латинских символа, цифры, точка, дефис или подчёркивание. Пароль — 12–256 символов.</p>
@@ -1117,7 +1126,7 @@ function AdminApp() {
             const hasChanges = role !== account.role || Boolean(passwordDraft);
             return <article className="admin-account-row" key={account.id}>
               <div className="admin-account-identity"><span className="admin-avatar">{account.username.slice(0, 1).toLocaleUpperCase("ru")}</span><div><strong>{account.username}{isSelf && <i>Вы</i>}</strong><small>Добавлен {formatDate(account.created_at)}</small></div></div>
-              <label className="admin-field">Роль<select value={role} disabled={isSelf || isSaving} onChange={(event) => setAccountRoleDrafts((current) => ({ ...current, [account.id]: event.target.value as AdminRole }))}><option value="editor">Редактор объектов</option><option value="monitor">Модератор обращений</option><option value="admin">Администратор</option></select></label>
+              <label className="admin-field">Роль<select value={role} disabled={isSelf || isSaving} onChange={(event) => setAccountRoleDrafts((current) => ({ ...current, [account.id]: event.target.value as AdminRole }))}><option value="editor">Редактор объектов</option><option value="monitor">Модератор обращений и проверок</option><option value="volunteer">Волонтёр</option><option value="admin">Администратор</option></select></label>
               <label className="admin-field">Новый пароль<input type="password" value={passwordDraft} autoComplete="new-password" minLength={12} maxLength={256} placeholder="Оставьте пустым без изменений" onChange={(event) => setAccountPasswordDrafts((current) => ({ ...current, [account.id]: event.target.value }))} /></label>
               <div className="admin-account-actions"><button className="admin-secondary-button" type="button" disabled={!hasChanges || isSaving || (Boolean(passwordDraft) && passwordDraft.length < 12)} onClick={() => void saveAccount(account)}>{isSaving ? <SpinnerGap className="spin" size={15} /> : <FloppyDisk size={15} />} Сохранить</button><button className="admin-icon-button is-danger" type="button" disabled={isSelf || isSaving} onClick={() => void removeAccount(account)} aria-label={`Удалить учётную запись ${account.username}`} title={isSelf ? "Нельзя удалить свою учётную запись" : "Отозвать доступ"}><Trash size={16} /></button></div>
             </article>;
@@ -1152,7 +1161,7 @@ function AdminApp() {
     </div>
   );
 
-  const viewTitle = { overview: "Обзор", objects: "Объекты", categories: "Категории", accounts: "Доступы команды", audit: "Журнал действий", engagement: "Участие жителей", editor: "Редактирование объекта" }[view];
+  const viewTitle = { overview: "Обзор", objects: "Объекты", categories: "Категории", accounts: "Доступы команды", audit: "Журнал действий", engagement: "Участие жителей", inspections: "Общественные проверки", editor: "Редактирование объекта" }[view];
   return (
     <main className="admin-shell">
       <aside className="admin-sidebar">
@@ -1169,6 +1178,7 @@ function AdminApp() {
           {view === "overview" && renderOverview()}
           {view === "objects" && renderObjects()}
           {view === "engagement" && <EngagementWorkspace />}
+          {view === "inspections" && <InspectionsWorkspace role={user.role} />}
           {view === "editor" && renderEditor()}
           {view === "categories" && renderCategories()}
           {view === "accounts" && renderAccounts()}

@@ -257,7 +257,7 @@ def initialize_database() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
-                role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'editor', 'monitor')),
+                role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'editor', 'monitor', 'volunteer')),
                 created_at TEXT NOT NULL
             );
 
@@ -363,6 +363,7 @@ def initialize_database() -> None:
         _ensure_coordinate_method_column(connection)
         _ensure_feedback_vote_columns(connection)
         _ensure_admin_role_column(connection)
+        _ensure_admin_role_values(connection)
         from app.civic_data import initialize_civic_schema
 
         initialize_civic_schema(connection)
@@ -479,6 +480,52 @@ def _ensure_admin_role_column(connection: sqlite3.Connection) -> None:
         """,
         (DEFAULT_ADMIN_USERNAME,),
     )
+
+
+def _ensure_admin_role_values(connection: sqlite3.Connection) -> None:
+    """Expand the existing SQLite role constraint without changing account IDs or references."""
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'admins'"
+    ).fetchone()
+    schema = str(row["sql"] or "").lower() if row else ""
+    if "'volunteer'" in schema:
+        return
+
+    # Build a replacement under a temporary name. Keeping the original table name
+    # in all foreign-key declarations avoids rewriting references during migration.
+    if connection.in_transaction:
+        connection.commit()
+    connection.execute("PRAGMA foreign_keys = OFF")
+    if int(connection.execute("PRAGMA foreign_keys").fetchone()[0]) != 0:
+        raise RuntimeError("Could not pause foreign keys for admin role migration")
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            """
+            CREATE TABLE admins_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'admin'
+                    CHECK (role IN ('admin', 'editor', 'monitor', 'volunteer')),
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO admins_new (id, username, password_hash, role, created_at)
+            SELECT id, username, password_hash, role, created_at FROM admins
+            """
+        )
+        connection.execute("DROP TABLE admins")
+        connection.execute("ALTER TABLE admins_new RENAME TO admins")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.execute("PRAGMA foreign_keys = ON")
 def _seed_categories(connection: sqlite3.Connection) -> None:
     now = utc_now_iso()
     existing_names = {
@@ -1485,7 +1532,7 @@ def _validate_admin_account(username: str, password: str | None, role: str | Non
         raise ValueError("invalid_username")
     if clean_password is not None and not 12 <= len(clean_password) <= 256:
         raise ValueError("invalid_password")
-    if clean_role is not None and clean_role not in {"admin", "editor", "monitor"}:
+    if clean_role is not None and clean_role not in {"admin", "editor", "monitor", "volunteer"}:
         raise ValueError("invalid_role")
     return clean_username, clean_password, clean_role
 

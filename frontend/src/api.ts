@@ -167,6 +167,7 @@ export type PublicProjectResults = {
   participation: {
     reviews: { published: number; average_rating: number; target: number };
     control_reports: { received: number; pending: number; forwarded: number; resolved: number; target: number };
+    public_inspections: { confirmed: number; target: number };
     polls: { open: number; votes: number };
     ideas: { published: number; open: number; votes: number };
     unique_visitors_opt_in: number;
@@ -187,6 +188,7 @@ export type AnnualProjectResult = {
   reports_received: number;
   reports_resolved: number;
   resolution_rate: number;
+  confirmed_inspections: number;
   approved_reviews: number;
   average_rating: number;
   published_ideas: number;
