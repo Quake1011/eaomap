@@ -8,10 +8,14 @@ import urllib.request
 from typing import Any, Callable
 
 from app import database as local_database
+from app import civic_data as local_civic_data
 from app.settings import feature_enabled, internal_token, service_enabled, service_public_url
 
 
 CATEGORIES = local_database.CATEGORIES
+COORDINATE_METHODS = local_database.COORDINATE_METHODS
+COUNTED_COORDINATE_METHODS = local_database.COUNTED_COORDINATE_METHODS
+OBJECT_READINESS_FILTERS = local_database.OBJECT_READINESS_FILTERS
 DATABASE_PATH = local_database.DATABASE_PATH
 DISTRICTS = local_database.DISTRICTS
 STATUSES = local_database.STATUSES
@@ -111,7 +115,36 @@ if uses_remote_service():
     get_object = _remote_function("get_object")
     get_object_stats = _remote_function("get_object_stats")
     get_public_object_feedback = _remote_function("get_public_object_feedback")
+    get_public_data_readiness = _remote_function("get_public_data_readiness")
+    list_poll_project_candidates = _remote_function("list_poll_project_candidates")
+    get_object_reviews = _remote_function("get_object_reviews")
+    submit_object_review = _remote_function("submit_object_review")
+    list_admin_reviews = _remote_function("list_admin_reviews")
+    moderate_object_review = _remote_function("moderate_object_review")
+    submit_control_report = _remote_function("submit_control_report")
+    get_control_report_status = _remote_function("get_control_report_status")
+    list_admin_reports = _remote_function("list_admin_reports")
+    update_control_report = _remote_function("update_control_report")
+    list_public_polls = _remote_function("list_public_polls")
+    submit_poll_vote = _remote_function("submit_poll_vote")
+    list_public_ideas = _remote_function("list_public_ideas")
+    create_public_idea = _remote_function("create_public_idea")
+    submit_idea_vote = _remote_function("submit_idea_vote")
+    list_admin_ideas = _remote_function("list_admin_ideas")
+    moderate_public_idea = _remote_function("moderate_public_idea")
+    list_admin_polls = _remote_function("list_admin_polls")
+    create_admin_poll = _remote_function("create_admin_poll")
+    set_admin_poll_status = _remote_function("set_admin_poll_status")
+    get_admin_engagement_summary = _remote_function("get_admin_engagement_summary")
+    get_public_annual_results = _remote_function("get_public_annual_results")
+    list_admin_project_activities = _remote_function("list_admin_project_activities")
+    create_project_activity = _remote_function("create_project_activity")
+    review_project_activity = _remote_function("review_project_activity")
+    record_public_visit = _remote_function("record_public_visit")
     list_admins = _remote_function("list_admins")
+    create_admin_account = _remote_function("create_admin_account")
+    update_admin_account = _remote_function("update_admin_account")
+    delete_admin_account = _remote_function("delete_admin_account")
     list_audit_log = _remote_function("list_audit_log")
     list_categories = _remote_function("list_categories")
     list_categories_with_usage = _remote_function("list_categories_with_usage")
@@ -137,7 +170,36 @@ else:
     get_object = local_database.get_object
     get_object_stats = local_database.get_object_stats
     get_public_object_feedback = local_database.get_public_object_feedback
+    get_public_data_readiness = local_database.get_public_data_readiness
+    list_poll_project_candidates = local_database.list_poll_project_candidates
+    get_object_reviews = local_civic_data.get_object_reviews
+    submit_object_review = local_civic_data.submit_object_review
+    list_admin_reviews = local_civic_data.list_admin_reviews
+    moderate_object_review = local_civic_data.moderate_object_review
+    submit_control_report = local_civic_data.submit_control_report
+    get_control_report_status = local_civic_data.get_control_report_status
+    list_admin_reports = local_civic_data.list_admin_reports
+    update_control_report = local_civic_data.update_control_report
+    list_public_polls = local_civic_data.list_public_polls
+    submit_poll_vote = local_civic_data.submit_poll_vote
+    list_public_ideas = local_civic_data.list_public_ideas
+    create_public_idea = local_civic_data.create_public_idea
+    submit_idea_vote = local_civic_data.submit_idea_vote
+    list_admin_ideas = local_civic_data.list_admin_ideas
+    moderate_public_idea = local_civic_data.moderate_public_idea
+    list_admin_polls = local_civic_data.list_admin_polls
+    create_admin_poll = local_civic_data.create_admin_poll
+    set_admin_poll_status = local_civic_data.set_admin_poll_status
+    get_admin_engagement_summary = local_civic_data.get_admin_engagement_summary
+    get_public_annual_results = local_civic_data.get_public_annual_results
+    list_admin_project_activities = local_civic_data.list_admin_project_activities
+    create_project_activity = local_civic_data.create_project_activity
+    review_project_activity = local_civic_data.review_project_activity
+    record_public_visit = local_civic_data.record_public_visit
     list_admins = local_database.list_admins
+    create_admin_account = local_database.create_admin_account
+    update_admin_account = local_database.update_admin_account
+    delete_admin_account = local_database.delete_admin_account
     list_audit_log = local_database.list_audit_log
     list_categories = local_database.list_categories
     list_categories_with_usage = local_database.list_categories_with_usage

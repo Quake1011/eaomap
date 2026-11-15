@@ -70,6 +70,11 @@
           <input class="field-input" type="text" name="stage" value="{{ object_data.stage }}" required />
         </label>
         <label class="field field-wide">
+          <span class="field-label">ID объекта в официальном реестре</span>
+          <input class="field-input" type="text" name="registry_id" value="{{ object_data.registry_id }}" maxlength="180" />
+          <span class="field-hint">По этому номеру система найдёт объект при повторном импорте.</span>
+        </label>
+        <label class="field field-wide">
           <span class="field-label">Описание</span>
           <textarea class="field-textarea" name="description" rows="6">{{ object_data.description }}</textarea>
         </label>
@@ -148,7 +153,7 @@
             <input id="map-approximate-address-value" type="hidden" name="approximate_address" value="{{ object_data.approximate_address }}" />
             <div class="geo-suggest-panel" id="map-approximate-suggestions" role="listbox" hidden></div>
           </div>
-          <span class="field-hint">Введите адрес и нажмите Enter или кнопку поиска. Админка сначала ищет точный адрес через OSM, а если его нет, ставит черновую точку по локальным данным.</span>
+          <span class="field-hint">Найдите адрес в OSM и выберите совпадение либо отдельно поставьте примерную точку.</span>
         </label>
         <label class="field">
           <span class="field-label">Широта</span>
@@ -158,11 +163,24 @@
           <span class="field-label">Долгота</span>
           <input class="field-input" id="map-longitude-input" type="text" name="longitude" value="{{ object_data.longitude }}" />
         </label>
+        <label class="field field-wide">
+          <span class="field-label">Точность и основание привязки</span>
+          <select class="field-input" id="map-coordinate-method" name="coordinate_method">
+            <option value="unknown" {% if object_data.coordinate_method == 'unknown' %}selected{% endif %}>Не проверена</option>
+            <option value="address_geocode" {% if object_data.coordinate_method == 'address_geocode' %}selected{% endif %}>Выбрана по адресу на карте</option>
+            <option value="official_registry" {% if object_data.coordinate_method == 'official_registry' %}selected{% endif %}>Указана в официальном реестре</option>
+            <option value="manual_checked" {% if object_data.coordinate_method == 'manual_checked' %}selected{% endif %}>Проверена вручную</option>
+            <option value="approximate" {% if object_data.coordinate_method == 'approximate' %}selected{% endif %}>Приблизительная</option>
+            {% if object_data.verification_status == 'demo' %}<option value="demo" selected>Демонстрационная</option>{% endif %}
+          </select>
+          <span class="field-hint">Приблизительные и непроверенные точки не входят в показатели реестра. При ручном изменении координат отметка точности сбрасывается.</span>
+        </label>
         <div class="field field-wide">
           <div class="map-picker-head">
             <span class="field-label">Карта для установки точки</span>
             <div class="map-picker-actions">
-              <button class="button button-inline" id="map-picker-approximate" type="button">Найти в OSM</button>
+              <button class="button button-inline" id="map-picker-approximate" type="button">Найти адрес</button>
+              <button class="button button-inline" id="map-picker-place-approximate" type="button">Поставить примерно</button>
               <button class="button button-inline" id="map-picker-zoom-in" type="button">Приблизить</button>
               <button class="button button-inline" id="map-picker-zoom-out" type="button">Отдалить</button>
               <button class="button button-inline" id="map-picker-reset" type="button">Сбросить вид</button>
@@ -176,7 +194,7 @@
             data-longitude="{{ object_data.longitude }}"
           ></div>
           <div class="field-hint map-picker-status" id="map-picker-status" aria-live="polite"></div>
-          <span class="field-hint">Колесо мыши приближает карту, зажатие перемещает её, клик ставит метку. Enter или кнопка ищут адрес через OSM и ставят точную точку, а при отсутствии совпадения включают локальный черновой режим.</span>
+          <span class="field-hint">Колесо мыши приближает карту, зажатие перемещает её, клик ставит проверяемую метку. Неподтверждённые координаты не отображаются на публичной карте.</span>
         </div>
       </div>
     </section>

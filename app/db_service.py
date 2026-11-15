@@ -5,7 +5,9 @@ from typing import Any, Callable
 from flask import Flask, Response, jsonify, request
 
 from app import database
-from app.settings import internal_token, runtime_dev, service_host, service_port
+from app import civic_data
+from app.settings import internal_token
+from app.service_runner import run_service
 
 INTERNAL_TOKEN = internal_token()
 
@@ -24,7 +26,36 @@ ALLOWED_CALLS: dict[str, Callable[..., Any]] = {
     "get_object": database.get_object,
     "get_object_stats": database.get_object_stats,
     "get_public_object_feedback": database.get_public_object_feedback,
+    "get_public_data_readiness": database.get_public_data_readiness,
+    "list_poll_project_candidates": database.list_poll_project_candidates,
+    "get_object_reviews": civic_data.get_object_reviews,
+    "submit_object_review": civic_data.submit_object_review,
+    "list_admin_reviews": civic_data.list_admin_reviews,
+    "moderate_object_review": civic_data.moderate_object_review,
+    "submit_control_report": civic_data.submit_control_report,
+    "get_control_report_status": civic_data.get_control_report_status,
+    "list_admin_reports": civic_data.list_admin_reports,
+    "update_control_report": civic_data.update_control_report,
+    "list_public_polls": civic_data.list_public_polls,
+    "submit_poll_vote": civic_data.submit_poll_vote,
+    "list_public_ideas": civic_data.list_public_ideas,
+    "create_public_idea": civic_data.create_public_idea,
+    "submit_idea_vote": civic_data.submit_idea_vote,
+    "list_admin_ideas": civic_data.list_admin_ideas,
+    "moderate_public_idea": civic_data.moderate_public_idea,
+    "list_admin_polls": civic_data.list_admin_polls,
+    "create_admin_poll": civic_data.create_admin_poll,
+    "set_admin_poll_status": civic_data.set_admin_poll_status,
+    "get_admin_engagement_summary": civic_data.get_admin_engagement_summary,
+    "get_public_annual_results": civic_data.get_public_annual_results,
+    "list_admin_project_activities": civic_data.list_admin_project_activities,
+    "create_project_activity": civic_data.create_project_activity,
+    "review_project_activity": civic_data.review_project_activity,
+    "record_public_visit": civic_data.record_public_visit,
     "list_admins": database.list_admins,
+    "create_admin_account": database.create_admin_account,
+    "update_admin_account": database.update_admin_account,
+    "delete_admin_account": database.delete_admin_account,
     "list_audit_log": database.list_audit_log,
     "list_categories": database.list_categories,
     "list_categories_with_usage": database.list_categories_with_usage,
@@ -96,14 +127,7 @@ app = create_app()
 
 
 def main() -> None:
-    port = service_port("db")
-    debug = runtime_dev()
-    app.run(
-        host=service_host("db"),
-        port=port,
-        debug=debug,
-        use_reloader=False,
-    )
+    run_service(app, "db")
 
 
 if __name__ == "__main__":

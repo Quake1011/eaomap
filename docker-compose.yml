@@ -1,10 +1,9 @@
-version: "3.9"
-
 services:
   db:
     build: .
     command: python -m app.db_service
     environment:
+      DB_HOST: "0.0.0.0"
       DB_PORT: "8002"
       EAO_INTERNAL_TOKEN: "eao-local-internal-token"
       EAO_DEV: "1"
@@ -12,16 +11,26 @@ services:
       - .:/app
     ports:
       - "8002:8002"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   backend:
     build: .
     command: python -m app.backend_service
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     environment:
+      BACKEND_HOST: "0.0.0.0"
       BACKEND_PORT: "8001"
       PORT: "8001"
       EAO_DB_SERVICE_URL: "http://db:8002"
+      EAO_BACKEND_PUBLIC_URL: "http://backend:8001"
       EAO_FRONTEND_PUBLIC_URL: "http://127.0.0.1:8000"
       EAO_INTERNAL_TOKEN: "eao-local-internal-token"
       EAO_DEV: "1"
@@ -29,17 +38,33 @@ services:
       - .:/app
     ports:
       - "8001:8001"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   frontend:
     build: .
     command: python -m app.frontend_service
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     environment:
+      FRONTEND_HOST: "0.0.0.0"
       FRONTEND_PORT: "8000"
-      EAO_BACKEND_PUBLIC_URL: "http://127.0.0.1:8001"
+      EAO_BACKEND_PUBLIC_URL: "http://backend:8001"
       EAO_DEV: "1"
     volumes:
       - .:/app
     ports:
       - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

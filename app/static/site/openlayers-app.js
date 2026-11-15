@@ -34,17 +34,17 @@ const {
 } = ol;
 
 const DEFAULT_CATEGORY_PALETTES = {
-  Образование: { accent: "#2d63c8", soft: "#e8f0ff", text: "#1f4ca8" },
-  Здравоохранение: { accent: "#13937b", soft: "#dbf6ee", text: "#0e6f5d" },
-  ЖКХ: { accent: "#d97a2b", soft: "#fff1df", text: "#9f541a" },
-  Культура: { accent: "#b44f7f", soft: "#fde6f1", text: "#8f345f" },
+  Образование: { accent: "#2563eb", soft: "#eff6ff", text: "#1d4ed8" },
+  Здравоохранение: { accent: "#059669", soft: "#ecfdf5", text: "#047857" },
+  ЖКХ: { accent: "#d97706", soft: "#fffbeb", text: "#b45309" },
+  Культура: { accent: "#7c3aed", soft: "#f5f3ff", text: "#6d28d9" },
 };
 
 const STATUS_COLORS = {
   "В работе": "#d97706",
   План: "#2563eb",
-  Завершен: "#15803d",
-  Пауза: "#b42318",
+  Завершен: "#059669",
+  Пауза: "#dc2626",
 };
 
 const LEGEND_ITEMS = [
@@ -262,6 +262,7 @@ const refs = {
   legendRestore: document.getElementById("legend-restore"),
   mobilePanelMenu: document.getElementById("mobile-panel-menu"),
   searchInput: document.getElementById("search-input"),
+  districtSelect: document.getElementById("district-select"),
   categorySelect: document.getElementById("category-select"),
   statusSelect: document.getElementById("status-select"),
   sortSelect: document.getElementById("sort-select"),
@@ -282,6 +283,11 @@ const refs = {
   modalLightboxCounter: document.getElementById("modal-lightbox-counter"),
   modalLightboxPrev: document.getElementById("modal-lightbox-prev"),
   modalLightboxNext: document.getElementById("modal-lightbox-next"),
+  clearFiltersButton: document.getElementById("clear-filters-button"),
+  statTotal: document.getElementById("stat-total"),
+  statActive: document.getElementById("stat-active"),
+  statDone: document.getElementById("stat-done"),
+  statPlan: document.getElementById("stat-plan"),
 };
 
 function getObjectId(item) {
@@ -364,6 +370,10 @@ function getCategoryEntries() {
 
 function getStatusEntries() {
   return [...new Set(state.objects.map((item) => String(item.status || "").trim()).filter(Boolean))];
+}
+
+function getDistrictEntries() {
+  return [...new Set(state.objects.map((item) => String(item.district || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
 }
 
 function getLegendModeEntries() {
@@ -586,19 +596,34 @@ function invalidateCollections() {
 }
 
 function populateFilterControls() {
+  const districts = ["Все", ...getDistrictEntries()];
   const categories = ["Все", ...getCategoryEntries()];
   const statuses = ["Все", ...getStatusEntries()];
+  refs.districtSelect.innerHTML = districts.map((value) => `<option value="${value}">${value}</option>`).join("");
   refs.categorySelect.innerHTML = categories.map((value) => `<option value="${value}">${value}</option>`).join("");
   refs.statusSelect.innerHTML = statuses.map((value) => `<option value="${value}">${value}</option>`).join("");
+  if (!districts.includes(state.activeDistrict || "Все")) {
+    state.activeDistrict = null;
+  }
   if (!categories.includes(state.activeCategory)) {
     state.activeCategory = "Все";
   }
   if (!statuses.includes(state.activeStatus)) {
     state.activeStatus = "Все";
   }
+  refs.districtSelect.value = state.activeDistrict || "Все";
   refs.categorySelect.value = state.activeCategory;
   refs.statusSelect.value = state.activeStatus;
   refs.sortSelect.value = state.sort;
+  renderStatsBar();
+}
+
+function renderStatsBar() {
+  const items = state.objects;
+  if (refs.statTotal) refs.statTotal.textContent = items.length;
+  if (refs.statActive) refs.statActive.textContent = items.filter(i => i.status === "В работе").length;
+  if (refs.statDone) refs.statDone.textContent = items.filter(i => i.status === "Завершен").length;
+  if (refs.statPlan) refs.statPlan.textContent = items.filter(i => i.status === "План").length;
 }
 
 function renderCategoryLegendKey() {
@@ -622,7 +647,9 @@ function renderCategoryLegendKey() {
     const item = createElement("span");
     const swatch = document.createElement("i");
     swatch.style.background = entry.palette.accent;
-    item.append(swatch, document.createTextNode(entry.label));
+    const count = state.objects.filter(obj => (state.chartMode === "status" ? obj.status : obj.category) === entry.key).length;
+    const countSpan = createElement("span", "legend-key-count", String(count));
+    item.append(swatch, document.createTextNode(entry.label), countSpan);
     refs.legendCategoryGrid.appendChild(item);
   });
 }
@@ -1648,16 +1675,54 @@ function buildObjectCardFragment(item) {
   const card = cardFragment.querySelector(".object-card");
   const media = cardFragment.querySelector(".object-card-media");
   const type = cardFragment.querySelector(".object-type");
+  const statusBadge = cardFragment.querySelector(".object-status");
+  const yearBadge = cardFragment.querySelector(".object-card-year");
+  const statusDot = cardFragment.querySelector(".object-card-status-dot");
   const title = cardFragment.querySelector(".object-card-title");
+  const locality = cardFragment.querySelector(".object-card-locality");
   const copy = cardFragment.querySelector(".object-card-copy");
+  const progressFill = cardFragment.querySelector(".object-card-progress-fill");
+  const progressValue = cardFragment.querySelector(".object-card-progress-value");
   const palette = getCategoryPalette(item.category);
+  const statusPalette = getStatusPalette(item.status);
+  const statusColor = STATUS_COLORS[item.status] || "#64748b";
   card.dataset.objectId = String(getObjectId(item));
+  card.setAttribute("role", "button");
+  card.tabIndex = 0;
+  card.setAttribute(
+    "aria-label",
+    [item.name, item.locality, item.district, item.status, "Открыть карточку объекта"].filter(Boolean).join(". "),
+  );
   card.classList.toggle("is-active", Number(card.dataset.objectId) === Number(state.activeObjectId || 0));
+  card.style.setProperty("--card-category", palette.accent);
+  card.style.setProperty("--card-status", statusColor);
   type.textContent = item.category;
   type.style.background = palette.soft;
   type.style.color = palette.text;
+  statusBadge.textContent = item.status || "";
+  statusBadge.style.background = statusPalette.soft;
+  statusBadge.style.color = statusPalette.text;
+  if (item.year) {
+    yearBadge.textContent = item.year;
+  } else {
+    yearBadge.remove();
+  }
+  statusDot.style.background = statusColor;
   title.textContent = item.name;
+  const localityParts = [item.locality, item.district].filter(Boolean);
+  if (localityParts.length) {
+    locality.textContent = localityParts.join(" · ");
+  } else {
+    locality.remove();
+  }
   copy.textContent = item.description_preview || item.stage || "Описание уточняется.";
+  const progress = Number(item.progress) || 0;
+  progressFill.style.width = `${progress}%`;
+  progressFill.style.background = statusColor;
+  progressValue.textContent = progress > 0 ? `${progress}%` : "";
+  if (progress <= 0) {
+    cardFragment.querySelector(".object-card-progress").remove();
+  }
   if (item.cover_photo?.src) {
     const image = document.createElement("img");
     image.src = item.cover_photo.src;
@@ -1667,7 +1732,7 @@ function buildObjectCardFragment(item) {
     image.fetchPriority = "low";
     media.appendChild(image);
   } else {
-    media.style.background = `linear-gradient(135deg, ${palette.soft} 0%, #eef3f8 100%)`;
+    media.style.background = palette.soft;
     media.appendChild(createElement("div", "object-card-media-placeholder", item.locality || item.category || "Объект"));
   }
   return cardFragment;
@@ -1728,6 +1793,7 @@ function ensureObjectHoverPreview() {
 
 function buildObjectHoverPreview(item) {
   const palette = getCategoryPalette(item.category);
+  const statusPalette = getStatusPalette(item.status);
   const fragment = document.createDocumentFragment();
   const media = createElement("div", "object-hover-preview-media");
   if (item.cover_photo?.src) {
@@ -1744,16 +1810,21 @@ function buildObjectHoverPreview(item) {
   }
 
   const body = createElement("div", "object-hover-preview-body");
+  const badges = createElement("div", "object-hover-preview-badges");
   const type = createElement("div", "object-hover-preview-type", item.category || "Объект");
   type.style.background = palette.soft;
   type.style.color = palette.text;
+  const statusBadge = createElement("div", "object-hover-preview-status", item.status || "");
+  statusBadge.style.background = statusPalette.soft;
+  statusBadge.style.color = statusPalette.text;
+  badges.append(type, statusBadge);
   const title = createElement("div", "object-hover-preview-title", item.name || "Без названия");
   const copy = createElement(
     "div",
     "object-hover-preview-copy",
     item.description_preview || item.stage || item.locality || "Описание уточняется.",
   );
-  body.append(type, title, copy);
+  body.append(badges, title, copy);
   fragment.append(media, body);
   return fragment;
 }
@@ -1954,6 +2025,7 @@ function trimMarkerLabel(value, limit = 28) {
 
 function buildMarkerElement(item, selected) {
   const palette = getCategoryPalette(item.category);
+  const statusColor = STATUS_COLORS[item.status] || "#64748b";
   const root = createElement("div", `osm-object-marker${selected ? " is-selected" : ""}`);
   const button = createElement("button", "osm-object-button");
   const markerTouchState = { pointerId: null, startX: 0, startY: 0, moved: false };
@@ -1962,10 +2034,12 @@ function buildMarkerElement(item, selected) {
   const shadow = createElement("span", "osm-object-shadow");
   const pin = createElement("span", "osm-object-pin");
   pin.style.setProperty("--marker-accent", palette.accent);
+  pin.style.setProperty("--marker-status", statusColor);
   pin.appendChild(createElement("span", "osm-object-pin-head"));
   pin.appendChild(createElement("span", "osm-object-pin-tail"));
   pin.appendChild(createElement("span", "osm-object-pin-core"));
   pin.appendChild(createElement("span", "osm-object-pin-glint"));
+  pin.appendChild(createElement("span", "osm-object-pin-status-ring"));
   button.append(shadow, pin);
   if (selected) {
     button.appendChild(createElement("span", "osm-object-label", trimMarkerLabel(item.name)));
@@ -2110,6 +2184,9 @@ function clearDistrictSelection() {
   updateUrlState();
   fitHome(true);
   setMapState("Показана общая карта области");
+  if (refs.districtSelect) {
+    refs.districtSelect.value = "Все";
+  }
 }
 
 function toggleDistrict(district) {
@@ -2118,6 +2195,9 @@ function toggleDistrict(district) {
   applyMapStyles();
   renderFilteredState();
   updateUrlState();
+  if (refs.districtSelect) {
+    refs.districtSelect.value = state.activeDistrict || "Все";
+  }
   if (state.activeDistrict) {
     fitDistrict(state.activeDistrict);
     setMapState(`Выбран район: ${state.activeDistrict}`);
@@ -2142,8 +2222,15 @@ function focusObject(item, animate = true) {
   return focused;
 }
 
+function updateClearFiltersButton() {
+  if (!refs.clearFiltersButton) return;
+  const hasFilters = state.search || state.activeCategory !== "Все" || state.activeStatus !== "Все" || state.activeDistrict || state.sort !== "asc";
+  refs.clearFiltersButton.classList.toggle("is-hidden", !hasFilters);
+}
+
 function applyFilters() {
   const activeObjectChanged = syncActiveObjectSelection();
+  updateClearFiltersButton();
   renderFilteredState();
   if (activeObjectChanged) {
     syncViewToSelection(false);
@@ -2544,6 +2631,7 @@ function renderModal(detail) {
   const track = createElement("div", "modal-progress-track");
   const fill = createElement("div", "modal-progress-fill");
   fill.style.width = `${detail.progress || 0}%`;
+  fill.style.background = statusColor;
   track.appendChild(fill);
   progressPanel.appendChild(track);
   const progressMeta = createElement("div", "modal-progress-meta");
@@ -2579,9 +2667,14 @@ function renderModal(detail) {
   const details = createElement("section", "modal-section-block modal-details");
   details.appendChild(createElement("div", "modal-section-title", "Команда и расположение"));
   const detailList = createElement("div", "modal-detail-list");
+  const coordinateParts = [];
+  if (detail.latitude && detail.longitude) {
+    coordinateParts.push(`${Number(detail.longitude).toFixed(5)}, ${Number(detail.latitude).toFixed(5)}`);
+  }
   [
     ["Населённый пункт", detail.locality || "—"],
     ["Муниципалитет", detail.district || "—"],
+    ["Координаты", coordinateParts.length ? coordinateParts.join(" ") : "—"],
     ["Заказчик", detail.customer || "—"],
     ["Подрядчик", detail.contractor || "—"],
     ["Ответственный", detail.responsible || "—"],
@@ -2851,16 +2944,17 @@ function initMap(bundle) {
           url: buildAssetUrl("/api/map-tiles/osm/{z}/{x}/{y}.png"),
           wrapX: false,
           crossOrigin: "anonymous",
+          transition: 120,
         }),
         zIndex: 0,
+        preload: 1,
+        useInterimTilesOnError: true,
       }),
       state.maskLayer,
       state.districtLayer,
     ],
     view: state.view,
-    loadTilesWhileAnimating: false,
-    loadTilesWhileInteracting: false,
-    maxTilesLoading: 10,
+    maxTilesLoading: 16,
     controls: defaultControls ? defaultControls({ zoom: false, rotate: false }) : undefined,
     interactions: defaultInteractions ? defaultInteractions({ altShiftDragRotate: false, pinchRotate: false }) : undefined,
   });
@@ -2909,7 +3003,26 @@ function bindGlobalUi() {
       state.search = nextValue;
       state.filterInputTimer = 0;
       applyFilters();
-    }, 110);
+    }, 180);
+  });
+  refs.districtSelect.addEventListener("change", (event) => {
+    const value = event.target.value;
+    if (value === "Все") {
+      state.activeDistrict = null;
+    } else {
+      state.activeDistrict = value;
+    }
+    invalidateCollections();
+    applyMapStyles();
+    applyFilters();
+    if (state.activeDistrict) {
+      fitDistrict(state.activeDistrict);
+      setMapState(`Выбран район: ${state.activeDistrict}`);
+    } else {
+      fitHome(true);
+      setMapState("Показана общая карта области");
+    }
+    updateUrlState();
   });
   refs.categorySelect.addEventListener("change", (event) => {
     state.activeCategory = event.target.value;
@@ -2943,6 +3056,18 @@ function bindGlobalUi() {
     renderFilteredState({ cards: false, markers: false });
   });
   refs.filtersToggle?.addEventListener("click", () => setPanelState("filters", !refs.filtersPanel.classList.contains("is-open")));
+  refs.clearFiltersButton?.addEventListener("click", () => {
+    state.search = "";
+    state.activeCategory = "Все";
+    state.activeStatus = "Все";
+    state.activeDistrict = null;
+    state.sort = "asc";
+    refs.searchInput.value = "";
+    invalidateCollections();
+    populateFilterControls();
+    applyFilters();
+    clearDistrictSelection();
+  });
   refs.legendToggle?.addEventListener("click", () => setPanelState("legend", !refs.legendPanel.classList.contains("is-open")));
   refs.filtersRestore?.addEventListener("click", () => {
     const nextState = window.innerWidth <= 960
@@ -2964,6 +3089,21 @@ function bindGlobalUi() {
     if (!card) {
       return;
     }
+    const item = getObjectById(card.dataset.objectId);
+    if (item) {
+      focusObject(item, true);
+      openModal(item);
+    }
+  });
+  refs.cardsList.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") {
+      return;
+    }
+    const card = event.target instanceof Element ? event.target.closest(".object-card[data-object-id]") : null;
+    if (!card) {
+      return;
+    }
+    event.preventDefault();
     const item = getObjectById(card.dataset.objectId);
     if (item) {
       focusObject(item, true);
@@ -3141,6 +3281,9 @@ async function init() {
           state.activeDistrict = initialObject.district;
           applyMapStyles();
           renderFilteredState();
+          if (refs.districtSelect) {
+            refs.districtSelect.value = state.activeDistrict || "Все";
+          }
         }
         focusObject(initialObject, false);
         await openModal(initialObject);

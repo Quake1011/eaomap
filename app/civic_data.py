@@ -1,0 +1,1371 @@
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from app.database import COUNTED_COORDINATE_METHODS, DISTRICTS, db_cursor, hash_feedback_client_token, hash_feedback_ip, list_poll_project_candidates, utc_now_iso
+
+
+REVIEW_STATES = {"pending", "approved", "rejected"}
+REPORT_STATES = {"received", "reviewing", "forwarded", "resolved", "closed"}
+POLL_STATES = {"draft", "open", "closed"}
+IDEA_STATES = {"pending", "open", "rejected", "closed", "implemented"}
+PROJECT_ACTIVITY_STATES = {"pending", "confirmed", "rejected"}
+PROJECT_ACTIVITY_KINDS = {
+    "publication": "Публикация о проекте",
+    "volunteer_training": "Обучение волонтёров",
+    "partner_support": "Партнёрская поддержка",
+}
+PROJECT_ACTIVITY_TARGETS = {
+    "publication": 100,
+    "volunteer_training": 20,
+    "partner_support": 3,
+}
+PROJECT_UNIQUE_VISITOR_TARGET = 10_000
+PROJECT_UNIQUE_VISITOR_DEADLINE = "2026-12-31"
+PROJECT_UNIQUE_VISITOR_SOURCE = "https://xn--80aj2a.xn--80af5akm8c.xn--p1ai/public/application/item?id=310aa117-9812-441d-92bf-847db022c197"
+REPORT_KINDS = {
+    "quality": "Качество работ",
+    "schedule": "Сроки работ",
+    "safety": "Безопасность",
+    "access": "Доступность объекта",
+    "other": "Другое",
+}
+
+
+def initialize_civic_schema(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS quality_reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            object_id INTEGER NOT NULL,
+            rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+            body TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'approved', 'rejected')),
+            client_hash TEXT NOT NULL,
+            ip_hash TEXT NOT NULL DEFAULT '',
+            admin_response TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            moderated_by INTEGER,
+            moderated_at TEXT,
+            FOREIGN KEY (object_id) REFERENCES objects(id) ON DELETE CASCADE,
+            FOREIGN KEY (moderated_by) REFERENCES admins(id) ON DELETE SET NULL,
+            UNIQUE (object_id, client_hash)
+        );
+        CREATE INDEX IF NOT EXISTS idx_quality_reviews_status_created
+            ON quality_reviews(status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_quality_reviews_object_status
+            ON quality_reviews(object_id, status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_quality_reviews_ip_created
+            ON quality_reviews(ip_hash, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS control_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            receipt_hash TEXT NOT NULL UNIQUE,
+            object_id INTEGER,
+            object_label TEXT NOT NULL DEFAULT '',
+            kind TEXT NOT NULL,
+            location TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'received'
+                CHECK (status IN ('received', 'reviewing', 'forwarded', 'resolved', 'closed')),
+            public_update TEXT NOT NULL DEFAULT '',
+            internal_note TEXT NOT NULL DEFAULT '',
+            client_hash TEXT NOT NULL,
+            ip_hash TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            public_updated_at TEXT NOT NULL DEFAULT '',
+            updated_by INTEGER,
+            FOREIGN KEY (object_id) REFERENCES objects(id) ON DELETE SET NULL,
+            FOREIGN KEY (updated_by) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_control_reports_status_created
+            ON control_reports(status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_control_reports_object
+            ON control_reports(object_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_control_reports_client_created
+            ON control_reports(client_hash, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_control_reports_ip_created
+            ON control_reports(ip_hash, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS public_polls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'open', 'closed')),
+            created_by INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (created_by) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_public_polls_status_created
+            ON public_polls(status, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS public_poll_options (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            poll_id INTEGER NOT NULL,
+            object_id INTEGER,
+            label TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (poll_id) REFERENCES public_polls(id) ON DELETE CASCADE,
+            FOREIGN KEY (object_id) REFERENCES objects(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_public_poll_options_poll
+            ON public_poll_options(poll_id, id);
+
+        CREATE TABLE IF NOT EXISTS public_poll_votes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            poll_id INTEGER NOT NULL,
+            option_id INTEGER NOT NULL,
+            client_hash TEXT NOT NULL,
+            ip_hash TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (poll_id) REFERENCES public_polls(id) ON DELETE CASCADE,
+            FOREIGN KEY (option_id) REFERENCES public_poll_options(id) ON DELETE CASCADE,
+            UNIQUE (poll_id, client_hash)
+        );
+        CREATE INDEX IF NOT EXISTS idx_public_poll_votes_poll
+            ON public_poll_votes(poll_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_public_poll_votes_ip_created
+            ON public_poll_votes(ip_hash, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS site_visitors (
+            visitor_hash TEXT PRIMARY KEY,
+            first_seen TEXT NOT NULL,
+            last_seen TEXT NOT NULL,
+            session_count INTEGER NOT NULL DEFAULT 1,
+            first_channel TEXT NOT NULL DEFAULT 'map'
+        );
+        CREATE INDEX IF NOT EXISTS idx_site_visitors_last_seen
+            ON site_visitors(last_seen DESC);
+
+        CREATE TABLE IF NOT EXISTS project_activities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL CHECK (kind IN ('publication', 'volunteer_training', 'partner_support')),
+            title TEXT NOT NULL,
+            partner_key TEXT NOT NULL DEFAULT '',
+            activity_date TEXT NOT NULL,
+            quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 10000),
+            evidence_url TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'confirmed', 'rejected')),
+            created_by INTEGER,
+            reviewed_by INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (created_by) REFERENCES admins(id) ON DELETE SET NULL,
+            FOREIGN KEY (reviewed_by) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_project_activities_status_date
+            ON project_activities(status, activity_date DESC);
+        CREATE INDEX IF NOT EXISTS idx_project_activities_kind_status
+            ON project_activities(kind, status);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_project_activities_partner_unique
+            ON project_activities(partner_key)
+            WHERE kind = 'partner_support' AND status IN ('pending', 'confirmed') AND partner_key != '';
+        """
+    )
+    report_columns = {
+        str(row[1]) for row in connection.execute("PRAGMA table_info(control_reports)").fetchall()
+    }
+    if "public_updated_at" not in report_columns:
+        connection.execute("ALTER TABLE control_reports ADD COLUMN public_updated_at TEXT NOT NULL DEFAULT ''")
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS beautification_ideas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL,
+            district TEXT NOT NULL,
+            locality TEXT NOT NULL,
+            place TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'open', 'rejected', 'closed', 'implemented')),
+            client_hash TEXT NOT NULL,
+            ip_hash TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            reviewed_by INTEGER,
+            reviewed_at TEXT,
+            FOREIGN KEY (reviewed_by) REFERENCES admins(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_beautification_ideas_status_created
+            ON beautification_ideas(status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_beautification_ideas_client_created
+            ON beautification_ideas(client_hash, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_beautification_ideas_ip_created
+            ON beautification_ideas(ip_hash, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS beautification_idea_votes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            idea_id INTEGER NOT NULL,
+            client_hash TEXT NOT NULL,
+            ip_hash TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (idea_id) REFERENCES beautification_ideas(id) ON DELETE CASCADE,
+            UNIQUE (idea_id, client_hash)
+        );
+        CREATE INDEX IF NOT EXISTS idx_beautification_idea_votes_idea_created
+            ON beautification_idea_votes(idea_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_beautification_idea_votes_client_created
+            ON beautification_idea_votes(client_hash, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_beautification_idea_votes_ip_created
+            ON beautification_idea_votes(ip_hash, created_at DESC);
+        """
+    )
+
+
+def _iso_after(hours: int = 0, days: int = 0) -> str:
+    return (datetime.now(UTC) - timedelta(hours=hours, days=days)).isoformat()
+
+
+def _client_hash(client_token: str | None) -> str:
+    return hash_feedback_client_token(client_token) or ""
+
+
+def record_public_visit(client_token: str | None) -> bool:
+    visitor_hash = _client_hash(client_token)
+    if not visitor_hash:
+        return False
+    now = datetime.now(UTC)
+    now_iso = now.isoformat()
+    recent_boundary = (now - timedelta(minutes=30)).isoformat()
+    with db_cursor(commit=True) as connection:
+        row = connection.execute(
+            "SELECT last_seen FROM site_visitors WHERE visitor_hash = ?", (visitor_hash,)
+        ).fetchone()
+        if not row:
+            connection.execute(
+                "INSERT INTO site_visitors (visitor_hash, first_seen, last_seen, session_count) VALUES (?, ?, ?, 1)",
+                (visitor_hash, now_iso, now_iso),
+            )
+        elif str(row["last_seen"]) < recent_boundary:
+            connection.execute(
+                "UPDATE site_visitors SET last_seen = ?, session_count = session_count + 1 WHERE visitor_hash = ?",
+                (now_iso, visitor_hash),
+            )
+        else:
+            connection.execute(
+                "UPDATE site_visitors SET last_seen = ? WHERE visitor_hash = ?",
+                (now_iso, visitor_hash),
+            )
+    return True
+
+
+def _ip_hash(ip_address: str | None) -> str:
+    return hash_feedback_ip(ip_address) or ""
+
+
+def _receipt_hash(code: str) -> str:
+    normalized = "".join(str(code or "").upper().split())
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _page_values(page: int, page_size: int) -> tuple[int, int]:
+    safe_page = max(1, min(int(page or 1), 100_000))
+    safe_size = max(1, min(int(page_size or 30), 100))
+    return safe_page, safe_size
+
+
+def get_object_reviews(
+    object_id: int,
+    *,
+    client_token: str | None = None,
+) -> dict[str, Any] | None:
+    client_hash = _client_hash(client_token)
+    with db_cursor() as connection:
+        project = connection.execute(
+            "SELECT verification_status FROM objects WHERE id = ?", (object_id,)
+        ).fetchone()
+        if not project:
+            return None
+        if str(project["verification_status"] or "") != "verified":
+            return {
+                "count": 0,
+                "average": 0.0,
+                "has_submitted": False,
+                "own_status": "",
+                "reviews": [],
+            }
+        aggregate = connection.execute(
+            """
+            SELECT COUNT(*) AS count, ROUND(AVG(rating), 1) AS average
+            FROM quality_reviews WHERE object_id = ? AND status = 'approved'
+            """,
+            (object_id,),
+        ).fetchone()
+        rows = connection.execute(
+            """
+            SELECT rating, body, created_at
+            FROM quality_reviews
+            WHERE object_id = ? AND status = 'approved'
+            ORDER BY created_at DESC, id DESC LIMIT 5
+            """,
+            (object_id,),
+        ).fetchall()
+        own_review = connection.execute(
+            "SELECT status FROM quality_reviews WHERE object_id = ? AND client_hash = ?",
+            (object_id, client_hash),
+        ).fetchone() if client_hash else None
+    return {
+        "count": int(aggregate["count"] or 0),
+        "average": float(aggregate["average"] or 0),
+        "has_submitted": own_review is not None and str(own_review["status"]) != "rejected",
+        "own_status": str(own_review["status"]) if own_review else "",
+        "reviews": [
+            {"rating": int(row["rating"]), "body": str(row["body"]), "created_at": str(row["created_at"])}
+            for row in rows
+        ],
+    }
+
+
+def submit_object_review(
+    object_id: int,
+    rating: int,
+    body: str,
+    ip_address: str | None,
+    client_token: str | None,
+) -> tuple[str, dict[str, Any]] | None:
+    client_hash = _client_hash(client_token)
+    ip_hash = _ip_hash(ip_address)
+    now = utc_now_iso()
+    if not client_hash:
+        raise ValueError("feedback_client_required")
+    with db_cursor(commit=True) as connection:
+        project = connection.execute(
+            "SELECT verification_status FROM objects WHERE id = ?", (object_id,)
+        ).fetchone()
+        if not project:
+            return None
+        if str(project["verification_status"] or "") != "verified":
+            return "object_not_verified", {
+                "status": "unavailable",
+                "message": "Оценки доступны только для объектов с подтверждённым источником.",
+            }
+        existing = connection.execute(
+            "SELECT id, status FROM quality_reviews WHERE object_id = ? AND client_hash = ?",
+            (object_id, client_hash),
+        ).fetchone()
+        if existing:
+            if str(existing["status"]) != "rejected":
+                return "already_submitted", {"status": "already_submitted"}
+            connection.execute(
+                """
+                UPDATE quality_reviews
+                SET rating = ?, body = ?, status = 'pending', admin_response = '',
+                    updated_at = ?, moderated_by = NULL, moderated_at = NULL
+                WHERE id = ?
+                """,
+                (rating, body, now, int(existing["id"])),
+            )
+            return "created", {"status": "pending", "message": "Отзыв отправлен на повторную проверку."}
+        recent_client = int(connection.execute(
+            "SELECT COUNT(*) FROM quality_reviews WHERE client_hash = ? AND created_at >= ?",
+            (client_hash, _iso_after(hours=1)),
+        ).fetchone()[0])
+        recent_ip = int(connection.execute(
+            "SELECT COUNT(*) FROM quality_reviews WHERE ip_hash = ? AND ip_hash != '' AND created_at >= ?",
+            (ip_hash, _iso_after(days=1)),
+        ).fetchone()[0]) if ip_hash else 0
+        if recent_client >= 5 or recent_ip >= 12:
+            return "rate_limited", {"status": "rate_limited"}
+        connection.execute(
+            """
+            INSERT INTO quality_reviews
+                (object_id, rating, body, status, client_hash, ip_hash, created_at, updated_at)
+            VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
+            """,
+            (object_id, rating, body, client_hash, ip_hash, now, now),
+        )
+    return "created", {"status": "pending", "message": "Отзыв отправлен на проверку."}
+
+
+def list_admin_reviews(
+    *, status: str = "pending", query: str = "", page: int = 1, page_size: int = 30,
+) -> dict[str, Any]:
+    safe_page, safe_size = _page_values(page, page_size)
+    filters: list[str] = []
+    values: list[Any] = []
+    if status in REVIEW_STATES:
+        filters.append("r.status = ?")
+        values.append(status)
+    if query.strip():
+        term = f"%{query.strip()[:100]}%"
+        filters.append("(r.body LIKE ? OR o.name LIKE ? OR o.locality LIKE ?)")
+        values.extend([term, term, term])
+    where = " WHERE " + " AND ".join(filters) if filters else ""
+    with db_cursor() as connection:
+        total = int(connection.execute(
+            "SELECT COUNT(*) FROM quality_reviews r JOIN objects o ON o.id = r.object_id" + where,
+            values,
+        ).fetchone()[0])
+        rows = connection.execute(
+            """
+            SELECT r.id, r.object_id, r.rating, r.body, r.status, r.created_at,
+                   r.admin_response, o.name AS object_name, o.locality, o.district,
+                   o.verification_status AS object_verification_status
+            FROM quality_reviews r JOIN objects o ON o.id = r.object_id
+            """ + where + " ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+            [*values, safe_size, (safe_page - 1) * safe_size],
+        ).fetchall()
+    return {
+        "rows": [dict(row) for row in rows],
+        "pagination": {
+            "page": safe_page, "page_size": safe_size, "total_items": total,
+            "total_pages": max(1, (total + safe_size - 1) // safe_size),
+        },
+    }
+
+
+def moderate_object_review(
+    review_id: int, status: str, response: str, admin_id: int,
+) -> dict[str, Any] | None:
+    if status not in {"approved", "rejected"}:
+        raise ValueError("invalid_review_status")
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        cursor = connection.execute(
+            """
+            UPDATE quality_reviews
+            SET status = ?, admin_response = ?, updated_at = ?, moderated_at = ?, moderated_by = ?
+            WHERE id = ? AND (
+                ? != 'approved' OR EXISTS (
+                    SELECT 1 FROM objects o
+                    WHERE o.id = quality_reviews.object_id AND o.verification_status = 'verified'
+                )
+            )
+            """,
+            (status, response[:1200], now, now, admin_id, review_id, status),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = connection.execute(
+            "SELECT id, object_id, rating, status FROM quality_reviews WHERE id = ?", (review_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def submit_control_report(
+    *, receipt_code: str, object_id: int | None, kind: str, location: str,
+    body: str, ip_address: str | None, client_token: str | None,
+) -> tuple[str, int | None]:
+    if kind not in REPORT_KINDS:
+        raise ValueError("invalid_report_kind")
+    client_hash = _client_hash(client_token)
+    ip_hash = _ip_hash(ip_address)
+    if not client_hash:
+        raise ValueError("feedback_client_required")
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        object_label = ""
+        if object_id is not None:
+            row = connection.execute(
+                "SELECT name, verification_status FROM objects WHERE id = ?", (object_id,)
+            ).fetchone()
+            if not row:
+                return "object_not_found", None
+            if str(row["verification_status"] or "") != "verified":
+                return "object_not_verified", None
+            object_label = str(row["name"])
+        recent_client = int(connection.execute(
+            "SELECT COUNT(*) FROM control_reports WHERE client_hash = ? AND created_at >= ?",
+            (client_hash, _iso_after(hours=1)),
+        ).fetchone()[0])
+        recent_ip = int(connection.execute(
+            "SELECT COUNT(*) FROM control_reports WHERE ip_hash = ? AND ip_hash != '' AND created_at >= ?",
+            (ip_hash, _iso_after(days=1)),
+        ).fetchone()[0]) if ip_hash else 0
+        if recent_client >= 3 or recent_ip >= 8:
+            return "rate_limited", None
+        duplicate = connection.execute(
+            """
+            SELECT id FROM control_reports
+            WHERE client_hash = ? AND kind = ? AND body = ? AND created_at >= ?
+            LIMIT 1
+            """,
+            (client_hash, kind, body, _iso_after(days=1)),
+        ).fetchone()
+        if duplicate:
+            return "duplicate", None
+        cursor = connection.execute(
+            """
+            INSERT INTO control_reports
+                (receipt_hash, object_id, object_label, kind, location, body, status,
+                 client_hash, ip_hash, created_at, updated_at, public_updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?)
+            """,
+            (_receipt_hash(receipt_code), object_id, object_label, kind, location[:220], body,
+             client_hash, ip_hash, now, now, now),
+        )
+        report_id = int(cursor.lastrowid)
+    return "created", report_id
+
+
+def get_control_report_status(receipt_code: str) -> dict[str, Any] | None:
+    code_hash = _receipt_hash(receipt_code)
+    if not code_hash:
+        return None
+    with db_cursor() as connection:
+        row = connection.execute(
+            """
+            SELECT id, object_label, kind, location, status, public_update, created_at,
+                   COALESCE(NULLIF(public_updated_at, ''), created_at) AS public_updated_at
+            FROM control_reports WHERE receipt_hash = ?
+            """,
+            (code_hash,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def list_admin_reports(
+    *, status: str = "", query: str = "", page: int = 1, page_size: int = 30,
+) -> dict[str, Any]:
+    safe_page, safe_size = _page_values(page, page_size)
+    filters: list[str] = []
+    values: list[Any] = []
+    if status in REPORT_STATES:
+        filters.append("r.status = ?")
+        values.append(status)
+    if query.strip():
+        term = f"%{query.strip()[:100]}%"
+        filters.append("(r.body LIKE ? OR r.object_label LIKE ? OR r.location LIKE ?)")
+        values.extend([term, term, term])
+    where = " WHERE " + " AND ".join(filters) if filters else ""
+    with db_cursor() as connection:
+        total = int(connection.execute("SELECT COUNT(*) FROM control_reports r" + where, values).fetchone()[0])
+        rows = connection.execute(
+            """
+            SELECT r.id, r.object_id, r.object_label, r.kind, r.location, r.body, r.status,
+                   r.public_update, r.internal_note, r.created_at, r.updated_at,
+                   o.verification_status AS object_verification_status
+            FROM control_reports r
+            LEFT JOIN objects o ON o.id = r.object_id
+            """ + where + " ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+            [*values, safe_size, (safe_page - 1) * safe_size],
+        ).fetchall()
+    return {
+        "rows": [dict(row) for row in rows],
+        "pagination": {
+            "page": safe_page, "page_size": safe_size, "total_items": total,
+            "total_pages": max(1, (total + safe_size - 1) // safe_size),
+        },
+    }
+
+
+def update_control_report(
+    report_id: int, status: str, public_update: str, internal_note: str, admin_id: int,
+) -> dict[str, Any] | None:
+    if status not in REPORT_STATES:
+        raise ValueError("invalid_report_status")
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        cursor = connection.execute(
+            """
+            UPDATE control_reports
+            SET status = ?, public_update = ?, internal_note = ?, updated_at = ?,
+                public_updated_at = CASE
+                    WHEN status != ? OR public_update != ? THEN ?
+                    WHEN public_updated_at = '' THEN created_at
+                    ELSE public_updated_at
+                END,
+                updated_by = ?
+            WHERE id = ?
+            """,
+            (status, public_update[:1200], internal_note[:2000], now,
+             status, public_update[:1200], now, admin_id, report_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = connection.execute(
+            "SELECT id, object_id, object_label, status, updated_at FROM control_reports WHERE id = ?",
+            (report_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def _poll_payload(connection: sqlite3.Connection, poll: sqlite3.Row, client_hash: str = "") -> dict[str, Any]:
+    options = connection.execute(
+        """
+        SELECT o.id, o.object_id, o.label, COUNT(v.id) AS votes
+        FROM public_poll_options o
+        LEFT JOIN public_poll_votes v ON v.option_id = o.id
+        WHERE o.poll_id = ?
+        GROUP BY o.id
+        ORDER BY o.id
+        """,
+        (int(poll["id"]),),
+    ).fetchall()
+    total_votes = sum(int(option["votes"] or 0) for option in options)
+    has_voted = bool(client_hash) and connection.execute(
+        "SELECT 1 FROM public_poll_votes WHERE poll_id = ? AND client_hash = ?",
+        (int(poll["id"]), client_hash),
+    ).fetchone() is not None
+    return {
+        "id": int(poll["id"]),
+        "title": str(poll["title"]),
+        "description": str(poll["description"] or ""),
+        "status": str(poll["status"]),
+        "created_at": str(poll["created_at"]),
+        "total_votes": total_votes,
+        "has_voted": has_voted,
+        "options": [
+            {
+                "id": int(option["id"]),
+                "object_id": int(option["object_id"]) if option["object_id"] is not None else None,
+                "label": str(option["label"]),
+                "votes": int(option["votes"] or 0),
+            }
+            for option in options
+        ],
+    }
+
+
+def list_public_polls(client_token: str | None = None) -> list[dict[str, Any]]:
+    client_hash = _client_hash(client_token)
+    now = utc_now_iso()
+    with db_cursor() as connection:
+        rows = connection.execute(
+            """
+            SELECT id, title, description, status, created_at
+            FROM public_polls
+            WHERE status = 'open'
+            ORDER BY created_at DESC, id DESC
+            """
+        ).fetchall()
+        active = []
+        for row in rows:
+            options = connection.execute(
+                "SELECT COUNT(*) FROM public_poll_options WHERE poll_id = ?", (int(row["id"]),)
+            ).fetchone()[0]
+            if options >= 2:
+                active.append(_poll_payload(connection, row, client_hash))
+    return active
+
+
+def submit_poll_vote(
+    poll_id: int, option_id: int, ip_address: str | None, client_token: str | None,
+) -> tuple[str, dict[str, Any] | None]:
+    client_hash = _client_hash(client_token)
+    ip_hash = _ip_hash(ip_address)
+    if not client_hash:
+        raise ValueError("feedback_client_required")
+    with db_cursor(commit=True) as connection:
+        poll = connection.execute(
+            "SELECT id, title, description, status, created_at FROM public_polls WHERE id = ?",
+            (poll_id,),
+        ).fetchone()
+        if not poll:
+            return "not_found", None
+        if str(poll["status"]) != "open":
+            return "closed", None
+        option = connection.execute(
+            "SELECT 1 FROM public_poll_options WHERE id = ? AND poll_id = ?", (option_id, poll_id)
+        ).fetchone()
+        if not option:
+            return "invalid_option", None
+        if connection.execute(
+            "SELECT 1 FROM public_poll_votes WHERE poll_id = ? AND client_hash = ?",
+            (poll_id, client_hash),
+        ).fetchone():
+            return "already_voted", _poll_payload(connection, poll, client_hash)
+        rate_count = int(connection.execute(
+            "SELECT COUNT(*) FROM public_poll_votes WHERE client_hash = ? AND created_at >= ?",
+            (client_hash, _iso_after(days=1)),
+        ).fetchone()[0])
+        if rate_count >= 20:
+            return "rate_limited", None
+        connection.execute(
+            "INSERT INTO public_poll_votes (poll_id, option_id, client_hash, ip_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+            (poll_id, option_id, client_hash, ip_hash, utc_now_iso()),
+        )
+        refreshed = connection.execute(
+            "SELECT id, title, description, status, created_at FROM public_polls WHERE id = ?", (poll_id,)
+        ).fetchone()
+        return "created", _poll_payload(connection, refreshed, client_hash)
+
+
+def list_admin_polls() -> list[dict[str, Any]]:
+    with db_cursor() as connection:
+        rows = connection.execute(
+            "SELECT id, title, description, status, created_at FROM public_polls ORDER BY created_at DESC, id DESC"
+        ).fetchall()
+        return [_poll_payload(connection, row) for row in rows]
+
+
+def create_admin_poll(
+    title: str, description: str, options: list[dict[str, Any]], status: str, admin_id: int,
+) -> dict[str, Any]:
+    if status not in POLL_STATES:
+        raise ValueError("invalid_poll_status")
+    if not isinstance(options, list) or any(not isinstance(option, dict) for option in options):
+        raise ValueError("invalid_poll_options")
+    if len(options) < 2:
+        raise ValueError("poll_requires_two_options")
+    if len(options) > 20:
+        raise ValueError("poll_too_many_options")
+    normalized_options: list[tuple[int | None, str]] = []
+    seen: set[str] = set()
+    eligible_projects = {
+        int(item["db_id"]): str(item["name"])
+        for item in list_poll_project_candidates()
+    }
+    for option in options:
+        label = str(option.get("label", "")).strip()[:180]
+        object_value = option.get("object_id")
+        try:
+            object_id = int(object_value) if object_value not in (None, "") else None
+        except (TypeError, ValueError) as error:
+            raise ValueError("invalid_poll_object") from error
+        if object_id is not None:
+            project_name = eligible_projects.get(object_id)
+            if not project_name:
+                raise ValueError("poll_project_not_verified")
+        if not label and object_id is not None:
+            label = project_name
+        if label:
+            key = label.casefold()
+            if key in seen:
+                raise ValueError("duplicate_poll_option")
+            seen.add(key)
+            normalized_options.append((object_id, label))
+    if len(normalized_options) < 2:
+        raise ValueError("poll_requires_two_options")
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        cursor = connection.execute(
+            "INSERT INTO public_polls (title, description, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (title.strip()[:180], description.strip()[:1200], status, admin_id, now, now),
+        )
+        poll_id = int(cursor.lastrowid)
+        connection.executemany(
+            "INSERT INTO public_poll_options (poll_id, object_id, label, created_at) VALUES (?, ?, ?, ?)",
+            [(poll_id, object_id, label, now) for object_id, label in normalized_options],
+        )
+        poll = connection.execute(
+            "SELECT id, title, description, status, created_at FROM public_polls WHERE id = ?", (poll_id,)
+        ).fetchone()
+        return _poll_payload(connection, poll)
+
+
+def set_admin_poll_status(poll_id: int, status: str) -> dict[str, Any] | None:
+    if status not in POLL_STATES:
+        raise ValueError("invalid_poll_status")
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        cursor = connection.execute(
+            "UPDATE public_polls SET status = ?, updated_at = ? WHERE id = ?", (status, now, poll_id)
+        )
+        if cursor.rowcount == 0:
+            return None
+        poll = connection.execute(
+            "SELECT id, title, description, status, created_at FROM public_polls WHERE id = ?", (poll_id,)
+        ).fetchone()
+        return _poll_payload(connection, poll)
+
+
+def _project_activity_payload(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "kind": str(row["kind"]),
+        "title": str(row["title"]),
+        "activity_date": str(row["activity_date"]),
+        "quantity": int(row["quantity"]),
+        "evidence_url": str(row["evidence_url"]),
+        "notes": str(row["notes"] or ""),
+        "status": str(row["status"]),
+        "created_at": str(row["created_at"]),
+        "updated_at": str(row["updated_at"]),
+        "created_by_name": str(row["created_by_name"] or ""),
+        "reviewed_by_name": str(row["reviewed_by_name"] or ""),
+    }
+
+
+def list_admin_project_activities(
+    *, kind: str = "", status: str = "", page: int = 1, page_size: int = 20,
+) -> dict[str, Any]:
+    safe_page, safe_size = _page_values(page, page_size)
+    filters: list[str] = []
+    values: list[Any] = []
+    if kind in PROJECT_ACTIVITY_KINDS:
+        filters.append("a.kind = ?")
+        values.append(kind)
+    if status in PROJECT_ACTIVITY_STATES:
+        filters.append("a.status = ?")
+        values.append(status)
+    where = " WHERE " + " AND ".join(filters) if filters else ""
+    with db_cursor() as connection:
+        total = int(connection.execute(
+            "SELECT COUNT(*) FROM project_activities a" + where, values
+        ).fetchone()[0])
+        rows = connection.execute(
+            """
+            SELECT a.*, creator.username AS created_by_name, reviewer.username AS reviewed_by_name
+            FROM project_activities a
+            LEFT JOIN admins creator ON creator.id = a.created_by
+            LEFT JOIN admins reviewer ON reviewer.id = a.reviewed_by
+            """ + where + " ORDER BY CASE a.status WHEN 'pending' THEN 0 ELSE 1 END, a.activity_date DESC, a.id DESC LIMIT ? OFFSET ?",
+            [*values, safe_size, (safe_page - 1) * safe_size],
+        ).fetchall()
+    total_pages = (total + safe_size - 1) // safe_size
+    return {
+        "rows": [_project_activity_payload(row) for row in rows],
+        "pagination": {
+            "page": safe_page,
+            "page_size": safe_size,
+            "total_items": total,
+            "total_pages": total_pages,
+        },
+    }
+
+
+def create_project_activity(
+    *, kind: str, title: str, activity_date: str, quantity: int,
+    evidence_url: str, notes: str, admin_id: int,
+) -> dict[str, Any]:
+    if kind not in PROJECT_ACTIVITY_KINDS:
+        raise ValueError("invalid_project_activity_kind")
+    title = title.strip()[:180]
+    if len(title) < 3 or not 1 <= quantity <= 10000:
+        raise ValueError("invalid_project_activity")
+    partner_key = " ".join(title.split()).casefold() if kind == "partner_support" else ""
+    if kind == "partner_support":
+        quantity = 1
+    now = utc_now_iso()
+    try:
+        with db_cursor(commit=True) as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO project_activities
+                    (kind, title, partner_key, activity_date, quantity, evidence_url, notes, status,
+                     created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+                """,
+                (kind, title, partner_key, activity_date, quantity, evidence_url, notes[:1200], admin_id, now, now),
+            )
+            row = connection.execute(
+                """
+                SELECT a.*, creator.username AS created_by_name, reviewer.username AS reviewed_by_name
+                FROM project_activities a
+                LEFT JOIN admins creator ON creator.id = a.created_by
+                LEFT JOIN admins reviewer ON reviewer.id = a.reviewed_by
+                WHERE a.id = ?
+                """,
+                (int(cursor.lastrowid),),
+            ).fetchone()
+            return _project_activity_payload(row)
+    except sqlite3.IntegrityError as error:
+        if kind == "partner_support":
+            raise ValueError("duplicate_project_partner") from error
+        raise
+
+
+def review_project_activity(
+    activity_id: int, status: str, admin_id: int,
+) -> dict[str, Any] | None:
+    if status not in {"confirmed", "rejected"}:
+        raise ValueError("invalid_project_activity_status")
+    now = utc_now_iso()
+    with db_cursor(commit=True) as connection:
+        cursor = connection.execute(
+            """
+            UPDATE project_activities
+            SET status = ?, reviewed_by = ?, updated_at = ?
+            WHERE id = ? AND status = 'pending'
+            """,
+            (status, admin_id, now, activity_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = connection.execute(
+            """
+            SELECT a.*, creator.username AS created_by_name, reviewer.username AS reviewed_by_name
+            FROM project_activities a
+            LEFT JOIN admins creator ON creator.id = a.created_by
+            LEFT JOIN admins reviewer ON reviewer.id = a.reviewed_by
+            WHERE a.id = ?
+            """,
+            (activity_id,),
+        ).fetchone()
+        return _project_activity_payload(row)
+
+
+def get_public_annual_results() -> list[dict[str, Any]]:
+    """Return annual, non-identifying indicators for the public results dashboard."""
+    results: dict[int, dict[str, Any]] = {
+        year: {
+            "year": year,
+            "verified_objects": 0,
+            "completed_objects": 0,
+            "completion_rate": 0.0,
+            "reports_received": 0,
+            "reports_resolved": 0,
+            "resolution_rate": 0.0,
+            "approved_reviews": 0,
+            "average_rating": 0.0,
+            "published_ideas": 0,
+            "idea_votes": 0,
+            "activities": {kind: 0 for kind in PROJECT_ACTIVITY_KINDS},
+        }
+        for year in range(2020, 2027)
+    }
+
+    def target_year(value: object) -> int | None:
+        raw = str(value or "").strip()
+        if len(raw) != 4 or not raw.isdecimal():
+            return None
+        year = int(raw)
+        return year if year in results else None
+
+    def is_completed(status: object) -> bool:
+        normalized = str(status or "").strip().casefold()
+        return any(term in normalized for term in ("заверш", "выполн", "сдан")) or normalized in {
+            "done", "complete", "completed",
+        }
+
+    with db_cursor() as connection:
+        coordinate_placeholders = ", ".join("?" for _ in COUNTED_COORDINATE_METHODS)
+        object_rows = connection.execute(
+            f"""
+            SELECT TRIM(year) AS year, status, COUNT(*) AS total
+            FROM objects
+            WHERE verification_status = 'verified'
+              AND latitude IS NOT NULL AND longitude IS NOT NULL
+              AND coordinate_method IN ({coordinate_placeholders})
+            GROUP BY TRIM(year), status
+            """,
+            COUNTED_COORDINATE_METHODS,
+        ).fetchall()
+        for row in object_rows:
+            year = target_year(row["year"])
+            if year is None:
+                continue
+            count = int(row["total"] or 0)
+            results[year]["verified_objects"] += count
+            if is_completed(row["status"]):
+                results[year]["completed_objects"] += count
+
+        review_rows = connection.execute(
+            """
+            SELECT SUBSTR(r.created_at, 1, 4) AS year,
+                   COUNT(*) AS total,
+                   ROUND(AVG(r.rating), 2) AS average_rating
+            FROM quality_reviews r
+            JOIN objects o ON o.id = r.object_id
+            WHERE r.status = 'approved' AND o.verification_status = 'verified'
+            GROUP BY SUBSTR(r.created_at, 1, 4)
+            """
+        ).fetchall()
+        for row in review_rows:
+            year = target_year(row["year"])
+            if year is None:
+                continue
+            results[year]["approved_reviews"] = int(row["total"] or 0)
+            results[year]["average_rating"] = float(row["average_rating"] or 0)
+
+        report_rows = connection.execute(
+            """
+            SELECT SUBSTR(r.created_at, 1, 4) AS year,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN r.status = 'resolved' THEN 1 ELSE 0 END) AS resolved
+            FROM control_reports r
+            LEFT JOIN objects o ON o.id = r.object_id
+            WHERE r.object_id IS NULL OR o.verification_status = 'verified'
+            GROUP BY SUBSTR(r.created_at, 1, 4)
+            """
+        ).fetchall()
+        for row in report_rows:
+            year = target_year(row["year"])
+            if year is None:
+                continue
+            results[year]["reports_received"] = int(row["total"] or 0)
+            results[year]["reports_resolved"] = int(row["resolved"] or 0)
+
+        idea_rows = connection.execute(
+            """
+            SELECT SUBSTR(created_at, 1, 4) AS year, COUNT(*) AS total
+            FROM beautification_ideas
+            WHERE status IN ('open', 'closed', 'implemented')
+            GROUP BY SUBSTR(created_at, 1, 4)
+            """
+        ).fetchall()
+        for row in idea_rows:
+            year = target_year(row["year"])
+            if year is not None:
+                results[year]["published_ideas"] = int(row["total"] or 0)
+
+        idea_vote_rows = connection.execute(
+            """
+            SELECT SUBSTR(v.created_at, 1, 4) AS year, COUNT(*) AS total
+            FROM beautification_idea_votes v
+            JOIN beautification_ideas i ON i.id = v.idea_id
+            WHERE i.status IN ('open', 'closed', 'implemented')
+            GROUP BY SUBSTR(v.created_at, 1, 4)
+            """
+        ).fetchall()
+        for row in idea_vote_rows:
+            year = target_year(row["year"])
+            if year is not None:
+                results[year]["idea_votes"] = int(row["total"] or 0)
+
+        activity_rows = connection.execute(
+            """
+            SELECT kind, SUBSTR(activity_date, 1, 4) AS year,
+                   SUM(CASE WHEN kind = 'partner_support' THEN 1 ELSE quantity END) AS total
+            FROM project_activities
+            WHERE status = 'confirmed'
+            GROUP BY kind, SUBSTR(activity_date, 1, 4)
+            """
+        ).fetchall()
+        for row in activity_rows:
+            year = target_year(row["year"])
+            kind = str(row["kind"] or "")
+            if year is None or kind not in PROJECT_ACTIVITY_KINDS:
+                continue
+            results[year]["activities"][kind] = int(row["total"] or 0)
+
+    for item in results.values():
+        objects = item["verified_objects"]
+        reports = item["reports_received"]
+        item["completion_rate"] = round(item["completed_objects"] * 100 / objects, 1) if objects else 0.0
+        item["resolution_rate"] = round(item["reports_resolved"] * 100 / reports, 1) if reports else 0.0
+    return list(results.values())
+
+
+def get_admin_engagement_summary() -> dict[str, Any]:
+    with db_cursor() as connection:
+        review = connection.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN r.status = 'pending' THEN 1 ELSE 0 END) AS pending,
+                   SUM(CASE WHEN r.status = 'approved' AND o.verification_status = 'verified' THEN 1 ELSE 0 END) AS approved,
+                   ROUND(AVG(CASE WHEN r.status = 'approved' AND o.verification_status = 'verified' THEN r.rating END), 1) AS average
+            FROM quality_reviews r
+            JOIN objects o ON o.id = r.object_id
+            """
+        ).fetchone()
+        report = connection.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN r.status IN ('received', 'reviewing') THEN 1 ELSE 0 END) AS pending,
+                   SUM(CASE WHEN r.status = 'forwarded' THEN 1 ELSE 0 END) AS forwarded,
+                   SUM(CASE WHEN r.status = 'resolved' THEN 1 ELSE 0 END) AS resolved
+            FROM control_reports r
+            LEFT JOIN objects o ON o.id = r.object_id
+            WHERE r.object_id IS NULL OR o.verification_status = 'verified'
+            """
+        ).fetchone()
+        poll = connection.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open
+            FROM public_polls
+            """
+        ).fetchone()
+        votes = int(connection.execute("SELECT COUNT(*) FROM public_poll_votes").fetchone()[0])
+        ideas = connection.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+                   SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open,
+                   SUM(CASE WHEN status IN ('open', 'closed', 'implemented') THEN 1 ELSE 0 END) AS published
+            FROM beautification_ideas
+            """
+        ).fetchone()
+        idea_votes = int(connection.execute("SELECT COUNT(*) FROM beautification_idea_votes").fetchone()[0])
+        visitor_total = int(connection.execute("SELECT COUNT(*) FROM site_visitors").fetchone()[0])
+        visitor_30d = int(connection.execute(
+            "SELECT COUNT(*) FROM site_visitors WHERE last_seen >= ?", (_iso_after(days=30),)
+        ).fetchone()[0])
+        sessions_30d = int(connection.execute(
+            "SELECT COALESCE(SUM(session_count), 0) FROM site_visitors WHERE last_seen >= ?", (_iso_after(days=30),)
+        ).fetchone()[0])
+        activity_totals = {
+            str(row["kind"]): int(row["total"] or 0)
+            for row in connection.execute(
+                """
+                SELECT kind,
+                       SUM(CASE WHEN kind = 'partner_support' THEN 1 ELSE quantity END) AS total
+                FROM project_activities
+                WHERE status = 'confirmed'
+                GROUP BY kind
+                """
+            ).fetchall()
+        }
+        activity_pending = int(connection.execute(
+            "SELECT COUNT(*) FROM project_activities WHERE status = 'pending'"
+        ).fetchone()[0])
+    return {
+        "reviews": {
+            "total": int(review["total"] or 0), "pending": int(review["pending"] or 0),
+            "approved": int(review["approved"] or 0), "average": float(review["average"] or 0),
+        },
+        "reports": {
+            "total": int(report["total"] or 0), "pending": int(report["pending"] or 0),
+            "forwarded": int(report["forwarded"] or 0), "resolved": int(report["resolved"] or 0),
+        },
+        "polls": {"total": int(poll["total"] or 0), "open": int(poll["open"] or 0), "votes": votes},
+        "ideas": {
+            "total": int(ideas["total"] or 0), "pending": int(ideas["pending"] or 0),
+            "open": int(ideas["open"] or 0), "published": int(ideas["published"] or 0),
+            "votes": idea_votes,
+        },
+        "visitors": {"total": visitor_total, "active_30d": visitor_30d, "sessions_30d": sessions_30d},
+        "project_activities": {
+            "confirmed": {
+                kind: activity_totals.get(kind, 0) for kind in PROJECT_ACTIVITY_KINDS
+            },
+            "pending": activity_pending,
+            "targets": PROJECT_ACTIVITY_TARGETS,
+        },
+        "targets": {"reviews": 1000, "public_checks": 50},
+    }
+
+
+def _idea_payload_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "title": str(row["title"]),
+        "description": str(row["description"]),
+        "district": str(row["district"]),
+        "locality": str(row["locality"]),
+        "place": str(row["place"] or ""),
+        "status": str(row["status"]),
+        "created_at": str(row["created_at"]),
+        "total_votes": int(row["total_votes"] or 0),
+        "has_voted": bool(row["has_voted"]),
+    }
+
+
+def _get_idea_payload(
+    connection: sqlite3.Connection, idea_id: int, client_hash: str = "",
+) -> dict[str, Any] | None:
+    row = connection.execute(
+        """
+        SELECT i.id, i.title, i.description, i.district, i.locality, i.place,
+               i.status, i.created_at,
+               (SELECT COUNT(*) FROM beautification_idea_votes v WHERE v.idea_id = i.id) AS total_votes,
+               EXISTS(
+                   SELECT 1 FROM beautification_idea_votes v
+                   WHERE v.idea_id = i.id AND v.client_hash = ?
+               ) AS has_voted
+        FROM beautification_ideas i
+        WHERE i.id = ?
+        """,
+        (client_hash, idea_id),
+    ).fetchone()
+    return _idea_payload_from_row(row) if row else None
+
+
+def list_public_ideas(
+    client_token: str | None = None, *, page: int = 1, page_size: int = 12,
+) -> dict[str, Any]:
+    client_hash = _client_hash(client_token)
+    safe_page, safe_size = _page_values(page, page_size)
+    offset = (safe_page - 1) * safe_size
+    with db_cursor() as connection:
+        total_items = int(connection.execute(
+            "SELECT COUNT(*) FROM beautification_ideas WHERE status IN ('open', 'closed', 'implemented')"
+        ).fetchone()[0])
+        rows = connection.execute(
+            """
+            SELECT i.id, i.title, i.description, i.district, i.locality, i.place,
+                   i.status, i.created_at,
+                   (SELECT COUNT(*) FROM beautification_idea_votes v WHERE v.idea_id = i.id) AS total_votes,
+                   EXISTS(
+                       SELECT 1 FROM beautification_idea_votes v
+                       WHERE v.idea_id = i.id AND v.client_hash = ?
+                   ) AS has_voted
+            FROM beautification_ideas i
+            WHERE i.status IN ('open', 'closed', 'implemented')
+            ORDER BY CASE i.status WHEN 'open' THEN 0 WHEN 'closed' THEN 1 ELSE 2 END,
+                     total_votes DESC, i.created_at DESC, i.id DESC
+            LIMIT ? OFFSET ?
+            """,
+            (client_hash, safe_size, offset),
+        ).fetchall()
+    return {
+        "ideas": [_idea_payload_from_row(row) for row in rows],
+        "pagination": {
+            "page": safe_page,
+            "page_size": safe_size,
+            "total_items": total_items,
+            "total_pages": max(1, (total_items + safe_size - 1) // safe_size),
+        },
+    }
+
+
+def create_public_idea(
+    title: str,
+    description: str,
+    district: str,
+    locality: str,
+    place: str,
+    ip_address: str | None,
+    client_token: str | None,
+) -> tuple[str, dict[str, Any] | None]:
+    normalized = {
+        "title": " ".join(str(title or "").split()),
+        "description": str(description or "").strip(),
+        "district": str(district or "").strip(),
+        "locality": " ".join(str(locality or "").split()),
+        "place": " ".join(str(place or "").split()),
+    }
+    if (
+        not 5 <= len(normalized["title"]) <= 100
+        or not 20 <= len(normalized["description"]) <= 1500
+        or normalized["district"] not in DISTRICTS
+        or not 2 <= len(normalized["locality"]) <= 100
+        or len(normalized["place"]) > 220
+    ):
+        raise ValueError("invalid_idea")
+    client_hash = _client_hash(client_token)
+    ip_hash = _ip_hash(ip_address)
+    if not client_hash:
+        raise ValueError("feedback_client_required")
+    cutoff = _iso_after(days=1)
+    with db_cursor(commit=True) as connection:
+        client_count = int(connection.execute(
+            "SELECT COUNT(*) FROM beautification_ideas WHERE client_hash = ? AND created_at >= ?",
+            (client_hash, cutoff),
+        ).fetchone()[0])
+        ip_count = int(connection.execute(
+            "SELECT COUNT(*) FROM beautification_ideas WHERE ip_hash = ? AND created_at >= ?",
+            (ip_hash, cutoff),
+        ).fetchone()[0]) if ip_hash else 0
+        if client_count >= 3 or ip_count >= 8:
+            return "rate_limited", None
+        now = utc_now_iso()
+        cursor = connection.execute(
+            """
+            INSERT INTO beautification_ideas
+                (title, description, district, locality, place, status, client_hash, ip_hash, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+            """,
+            (
+                normalized["title"], normalized["description"], normalized["district"],
+                normalized["locality"], normalized["place"], client_hash, ip_hash, now, now,
+            ),
+        )
+        return "created", {"id": int(cursor.lastrowid), "status": "pending", "created_at": now}
+
+
+def submit_idea_vote(
+    idea_id: int, ip_address: str | None, client_token: str | None,
+) -> tuple[str, dict[str, Any] | None]:
+    client_hash = _client_hash(client_token)
+    ip_hash = _ip_hash(ip_address)
+    if not client_hash:
+        raise ValueError("feedback_client_required")
+    with db_cursor(commit=True) as connection:
+        row = connection.execute(
+            "SELECT status FROM beautification_ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        if not row:
+            return "not_found", None
+        if str(row["status"]) != "open":
+            return "closed", _get_idea_payload(connection, idea_id, client_hash)
+        if connection.execute(
+            "SELECT 1 FROM beautification_idea_votes WHERE idea_id = ? AND client_hash = ?",
+            (idea_id, client_hash),
+        ).fetchone():
+            return "already_voted", _get_idea_payload(connection, idea_id, client_hash)
+        cutoff = _iso_after(days=1)
+        client_count = int(connection.execute(
+            "SELECT COUNT(*) FROM beautification_idea_votes WHERE client_hash = ? AND created_at >= ?",
+            (client_hash, cutoff),
+        ).fetchone()[0])
+        ip_count = int(connection.execute(
+            "SELECT COUNT(*) FROM beautification_idea_votes WHERE ip_hash = ? AND created_at >= ?",
+            (ip_hash, cutoff),
+        ).fetchone()[0]) if ip_hash else 0
+        if client_count >= 20 or ip_count >= 80:
+            return "rate_limited", None
+        connection.execute(
+            "INSERT INTO beautification_idea_votes (idea_id, client_hash, ip_hash, created_at) VALUES (?, ?, ?, ?)",
+            (idea_id, client_hash, ip_hash, utc_now_iso()),
+        )
+        return "created", _get_idea_payload(connection, idea_id, client_hash)
+
+
+def list_admin_ideas(
+    *, status: str = "", query: str = "", page: int = 1, page_size: int = 30,
+) -> dict[str, Any]:
+    safe_page, safe_size = _page_values(page, page_size)
+    conditions: list[str] = []
+    params: list[Any] = []
+    if status in IDEA_STATES:
+        conditions.append("i.status = ?")
+        params.append(status)
+    normalized_query = str(query or "").strip()[:180]
+    if normalized_query:
+        conditions.append("(i.title LIKE ? OR i.description LIKE ? OR i.locality LIKE ? OR i.place LIKE ?)")
+        pattern = f"%{normalized_query}%"
+        params.extend([pattern] * 4)
+    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    offset = (safe_page - 1) * safe_size
+    with db_cursor() as connection:
+        total_items = int(connection.execute(
+            f"SELECT COUNT(*) FROM beautification_ideas i {where}", params
+        ).fetchone()[0])
+        rows = connection.execute(
+            f"""
+            SELECT i.id, i.title, i.description, i.district, i.locality, i.place,
+                   i.status, i.created_at,
+                   (SELECT COUNT(*) FROM beautification_idea_votes v WHERE v.idea_id = i.id) AS total_votes,
+                   0 AS has_voted
+            FROM beautification_ideas i
+            {where}
+            ORDER BY CASE i.status WHEN 'pending' THEN 0 WHEN 'open' THEN 1 WHEN 'closed' THEN 2
+                     WHEN 'implemented' THEN 3 ELSE 4 END,
+                     i.created_at DESC, i.id DESC
+            LIMIT ? OFFSET ?
+            """,
+            [*params, safe_size, offset],
+        ).fetchall()
+    return {
+        "rows": [_idea_payload_from_row(row) for row in rows],
+        "pagination": {
+            "page": safe_page,
+            "page_size": safe_size,
+            "total_items": total_items,
+            "total_pages": max(1, (total_items + safe_size - 1) // safe_size),
+        },
+    }
+
+
+def moderate_public_idea(
+    idea_id: int, status: str, admin_id: int,
+) -> tuple[str, dict[str, Any] | None]:
+    if status not in IDEA_STATES or status == "pending":
+        return "invalid_status", None
+    transitions = {
+        "pending": {"open", "rejected"},
+        "open": {"closed", "implemented"},
+        "closed": {"open", "implemented"},
+        "implemented": set(),
+        "rejected": set(),
+    }
+    with db_cursor(commit=True) as connection:
+        row = connection.execute(
+            "SELECT status FROM beautification_ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        if not row:
+            return "not_found", None
+        current_status = str(row["status"])
+        if status == current_status:
+            return "unchanged", _get_idea_payload(connection, idea_id)
+        if status not in transitions.get(current_status, set()):
+            return "invalid_transition", _get_idea_payload(connection, idea_id)
+        now = utc_now_iso()
+        connection.execute(
+            "UPDATE beautification_ideas SET status = ?, updated_at = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
+            (status, now, admin_id, now, idea_id),
+        )
+        return "updated", _get_idea_payload(connection, idea_id)

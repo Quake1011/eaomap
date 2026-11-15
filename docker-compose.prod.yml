@@ -1,0 +1,81 @@
+services:
+  db:
+    build: .
+    command: python -m app.db_service
+    environment:
+      DB_HOST: 0.0.0.0
+      DB_PORT: "8002"
+      EAO_DEV: "0"
+      EAO_DEMO_DATA_ENABLED: "${EAO_DEMO_DATA_ENABLED:-0}"
+      EAO_DATABASE_PATH: /app/data/eao_map.db
+      EAO_INTERNAL_TOKEN: ${EAO_INTERNAL_TOKEN:?Set a private service token in .env}
+      EAO_ADMIN_SECRET: ${EAO_ADMIN_SECRET:?Set a random Flask secret in .env}
+      EAO_ADMIN_PASSWORD: ${EAO_ADMIN_PASSWORD:?Set the administrator password in .env}
+      EAO_EDITOR_PASSWORD: ${EAO_EDITOR_PASSWORD:?Set the editor password in .env}
+      EAO_MONITOR_PASSWORD: ${EAO_MONITOR_PASSWORD:?Set the monitor password in .env}
+    volumes:
+      - eao_data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  backend:
+    build: .
+    command: python -m app.backend_service
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      BACKEND_HOST: 0.0.0.0
+      BACKEND_PORT: "8001"
+      PORT: "8001"
+      EAO_DEV: "0"
+      EAO_DEMO_DATA_ENABLED: "${EAO_DEMO_DATA_ENABLED:-0}"
+      EAO_DATABASE_PATH: /app/data/eao_map.db
+      EAO_DB_SERVICE_URL: http://db:8002
+      EAO_BACKEND_PUBLIC_URL: http://backend:8001
+      EAO_FRONTEND_PUBLIC_URL: ${EAO_FRONTEND_PUBLIC_URL:?Set the public HTTPS URL in .env}
+      EAO_INTERNAL_TOKEN: ${EAO_INTERNAL_TOKEN:?Set a private service token in .env}
+      EAO_ADMIN_SECRET: ${EAO_ADMIN_SECRET:?Set a random Flask secret in .env}
+      EAO_ADMIN_PASSWORD: ${EAO_ADMIN_PASSWORD:?Set the administrator password in .env}
+      EAO_EDITOR_PASSWORD: ${EAO_EDITOR_PASSWORD:?Set the editor password in .env}
+      EAO_MONITOR_PASSWORD: ${EAO_MONITOR_PASSWORD:?Set the monitor password in .env}
+    volumes:
+      - eao_data:/app/data
+      - eao_cache:/app/cache
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build: .
+    command: python -m app.frontend_service
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      FRONTEND_HOST: 0.0.0.0
+      FRONTEND_PORT: "8000"
+      EAO_DEV: "0"
+      EAO_BACKEND_PUBLIC_URL: http://backend:8001
+    ports:
+      - "127.0.0.1:${EAO_PUBLIC_PORT:-8000}:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  eao_data:
+  eao_cache:

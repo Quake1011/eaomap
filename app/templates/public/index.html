@@ -3,11 +3,18 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Карта развития ЕАО</title>
+    <meta name="description" content="Интерактивная карта объектов и проектов развития Еврейской автономной области." />
+    <meta name="theme-color" content="#f8fafc" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="{{ asset_base_url }}/npm/ol@10.6.1/ol.css" />
     <link rel="stylesheet" href="{{ url_for('static', filename='site/site.css') }}" />
     <script src="{{ url_for('static', filename='site/loading-screen.js') }}" defer></script>
   </head>
   <body class="site-page">
+    <a class="skip-link" href="#map-container">Перейти к карте</a>
     <div class="app-loading-overlay" id="app-loading-overlay" aria-live="polite">
       <div class="app-loading-card">
         <div class="app-loading-visual" id="app-loading-visual" aria-hidden="true">
@@ -21,9 +28,13 @@
         <div class="panel-head">
           <div>
             <div class="panel-eyebrow">Объекты</div>
-            <h2 class="panel-title">Фильтры и список</h2>
+            <h2 class="panel-title">Фильтры</h2>
           </div>
           <div class="panel-head-actions">
+            <button class="clear-filters-button is-hidden" id="clear-filters-button" type="button" aria-label="Сбросить все фильтры">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" fill="currentColor"/></svg>
+              <span>Сбросить</span>
+            </button>
             <button class="panel-toggle-button" id="filters-toggle" type="button" aria-expanded="true" aria-controls="filters-panel" aria-label="Скрыть или показать панель фильтров">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 6h16v2H4zm3 5h10v2H7zm3 5h4v2h-4z" fill="currentColor" />
@@ -32,12 +43,38 @@
           </div>
         </div>
 
+        <div class="stats-bar" id="stats-bar">
+          <div class="stat-item stat-total">
+            <span class="stat-value" id="stat-total">0</span>
+            <span class="stat-label">Всего</span>
+          </div>
+          <div class="stat-item stat-active">
+            <span class="stat-dot" style="background:#d97706"></span>
+            <span class="stat-value" id="stat-active">0</span>
+            <span class="stat-label">В работе</span>
+          </div>
+          <div class="stat-item stat-done">
+            <span class="stat-dot" style="background:#15803d"></span>
+            <span class="stat-value" id="stat-done">0</span>
+            <span class="stat-label">Завершено</span>
+          </div>
+          <div class="stat-item stat-plan">
+            <span class="stat-dot" style="background:#2563eb"></span>
+            <span class="stat-value" id="stat-plan">0</span>
+            <span class="stat-label">План</span>
+          </div>
+        </div>
+
         <div class="filter-stack">
-          <label class="field">
-            <span class="field-label">Поиск</span>
-            <input class="field-input" id="search-input" type="search" placeholder="Название, район, населённый пункт" />
-          </label>
+          <div class="search-field-wrap">
+            <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4a4 4 0 104 4 4 4 0 00-4-4zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" fill="currentColor"/></svg>
+            <input class="field-input search-input" id="search-input" type="search" aria-label="Поиск объектов" placeholder="Название, район или населённый пункт" />
+          </div>
           <div class="field-grid">
+            <label class="field">
+              <span class="field-label">Район</span>
+              <select class="field-input" id="district-select"></select>
+            </label>
             <label class="field">
               <span class="field-label">Категория</span>
               <select class="field-input" id="category-select"></select>
@@ -58,8 +95,7 @@
 
         <div class="panel-section">
           <div class="panel-section-head">
-            <h3>Карточки объектов</h3>
-            <span id="objects-counter">0</span>
+            <h3>Объекты <span class="objects-counter" id="objects-counter">0</span></h3>
           </div>
           <div class="cards-list" id="cards-list"></div>
         </div>
@@ -67,7 +103,7 @@
 
       <section class="map-shell">
         <div class="map-stage-shell">
-          <div id="map-container" class="map-container" tabindex="-1" aria-label="Интерактивная карта ЕАО"></div>
+          <div id="map-container" class="map-container" tabindex="0" role="region" aria-label="Интерактивная карта Еврейской автономной области"></div>
           <button class="map-reset-button is-hidden" id="map-reset-button" type="button">Сбросить ракурс</button>
           <div class="map-state" id="map-state">Загрузка карты…</div>
         </div>
@@ -76,7 +112,7 @@
       <aside class="legend-panel is-open" id="legend-panel">
         <div class="panel-head legend-head">
           <div>
-            <div class="panel-eyebrow">Слои карты</div>
+            <div class="panel-eyebrow">Слои</div>
             <h2 class="panel-title">Легенда</h2>
           </div>
           <button class="panel-toggle-button" id="legend-toggle" type="button" aria-expanded="true" aria-controls="legend-panel" aria-label="Скрыть или показать легенду">
@@ -88,7 +124,7 @@
         <div class="legend-list" id="legend-list"></div>
         <div class="legend-key">
           <div class="legend-key-head">
-            <div class="legend-key-title" id="legend-key-title">Категории объектов</div>
+            <div class="legend-key-title" id="legend-key-title">Категории</div>
             <div class="legend-mode-switch" role="group" aria-label="Режим диаграмм">
               <button class="legend-mode-button is-active" id="legend-mode-category" type="button" data-chart-mode="category">Категории</button>
               <button class="legend-mode-button" id="legend-mode-status" type="button" data-chart-mode="status">Статусы</button>
@@ -132,9 +168,25 @@
       <article class="object-card">
         <div class="object-card-media"></div>
         <div class="object-card-body">
-          <span class="object-type"></span>
-          <h3 class="object-card-title"></h3>
+          <div class="object-card-row-top">
+            <div class="object-card-meta">
+              <h3 class="object-card-title"></h3>
+              <span class="object-card-locality"></span>
+            </div>
+            <div class="object-card-status-dot" aria-hidden="true"></div>
+          </div>
+          <div class="object-card-row-badges">
+            <span class="object-type"></span>
+            <span class="object-status"></span>
+            <span class="object-card-year"></span>
+          </div>
           <p class="object-card-copy"></p>
+          <div class="object-card-progress">
+            <div class="object-card-progress-track">
+              <div class="object-card-progress-fill"></div>
+            </div>
+            <span class="object-card-progress-value"></span>
+          </div>
         </div>
       </article>
     </template>

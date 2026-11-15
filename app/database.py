@@ -17,6 +17,7 @@ from generate_eao_svg import default_repair_objects
 from app.settings import (
     categories as configured_categories,
     database_path as configured_database_path,
+    demo_data_enabled,
     default_admin_password,
     default_admin_username,
     demo_object_target,
@@ -24,20 +25,39 @@ from app.settings import (
     editor_password,
     monitor_password,
     statuses as configured_statuses,
+    validate_runtime_security,
 )
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATABASE_PATH = configured_database_path()
-CURRENT_DEMO_SEED_VERSION = "2026-04-18-v2"
+CURRENT_DEMO_SEED_VERSION = "2026-11-14-v3"
 DEMO_OBJECT_TARGET = demo_object_target()
 FEEDBACK_BURST_WINDOW_MINUTES = 15
 FEEDBACK_BURST_LIMIT = 8
 FEEDBACK_DAILY_WINDOW_HOURS = 24
 FEEDBACK_DAILY_LIMIT = 30
 
-CATEGORIES = ["Образование", "Здравоохранение", "ЖКХ", "Культура"]
+CATEGORIES = [
+    "Образование",
+    "Здравоохранение",
+    "Дороги",
+    "ЖКХ",
+    "Культура",
+    "Спорт",
+    "Общественные пространства",
+]
 STATUSES = ["В работе", "План", "Завершен", "Пауза"]
+COORDINATE_METHODS = {
+    "unknown",
+    "address_geocode",
+    "official_registry",
+    "manual_checked",
+    "approximate",
+    "demo",
+}
+COUNTED_COORDINATE_METHODS = ("address_geocode", "official_registry", "manual_checked")
+OBJECT_READINESS_FILTERS = frozenset({"incomplete", "source", "coordinates", "photo", "complete", "demo"})
 DISTRICTS = [
     "городской округ Биробиджан",
     "Биробиджанский район",
@@ -54,9 +74,9 @@ DISTRICTS = configured_districts() or DISTRICTS
 DEFAULT_ADMIN_USERNAME = default_admin_username()
 DEFAULT_ADMIN_PASSWORD = default_admin_password()
 DEFAULT_ADMIN_ACCOUNTS = [
-    (DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD),
-    ("editor", editor_password()),
-    ("monitor", monitor_password()),
+    (DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD, "admin"),
+    ("editor", editor_password(), "editor"),
+    ("monitor", monitor_password(), "monitor"),
 ]
 DEMO_PHOTO_SOURCE_PATTERN = re.compile(r"^https?://picsum\.photos/seed/([^/?#]+)/1280/860/?$", re.IGNORECASE)
 
@@ -87,6 +107,8 @@ def normalize_object_photos(photos: list[dict[str, object]] | tuple[dict[str, ob
         normalized_photos.append(
             {
                 "src": normalize_demo_photo_src(photo.get("src", "")),
+                "type": "video" if str(photo.get("type", "image")).strip().lower() == "video" else "image",
+                "poster": str(photo.get("poster", "")).strip()[:1000],
                 "alt": str(photo.get("alt", "")).strip(),
                 "caption": str(photo.get("caption", "")).strip(),
                 "updated_at": str(photo.get("updated_at", "")).strip(),
@@ -222,6 +244,7 @@ def db_cursor(commit: bool = False) -> Iterator[sqlite3.Connection]:
 
 
 def initialize_database() -> None:
+    validate_runtime_security()
     with db_cursor(commit=True) as connection:
         connection.executescript(
             """
@@ -234,6 +257,7 @@ def initialize_database() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'editor', 'monitor')),
                 created_at TEXT NOT NULL
             );
 
@@ -266,12 +290,18 @@ def initialize_database() -> None:
                 approximate_address TEXT NOT NULL DEFAULT '',
                 tags_json TEXT NOT NULL DEFAULT '[]',
                 photos_json TEXT NOT NULL DEFAULT '[]',
+                registry_id TEXT NOT NULL DEFAULT '',
+                source_name TEXT NOT NULL DEFAULT '',
+                source_url TEXT NOT NULL DEFAULT '',
+                source_date TEXT NOT NULL DEFAULT '',
+                verification_status TEXT NOT NULL DEFAULT 'unverified',
                 likes INTEGER NOT NULL DEFAULT 0,
                 dislikes INTEGER NOT NULL DEFAULT 0,
                 map_x REAL,
                 map_y REAL,
                 latitude REAL,
                 longitude REAL,
+                coordinate_method TEXT NOT NULL DEFAULT 'unknown',
                 modified_at TEXT NOT NULL
             );
 
@@ -328,10 +358,20 @@ def initialize_database() -> None:
             """
         )
         _ensure_objects_geolocation_columns(connection)
+        _ensure_object_provenance_columns(connection)
+        _ensure_object_registry_id_column(connection)
+        _ensure_coordinate_method_column(connection)
         _ensure_feedback_vote_columns(connection)
+        _ensure_admin_role_column(connection)
+        from app.civic_data import initialize_civic_schema
+
+        initialize_civic_schema(connection)
         _seed_categories(connection)
         _seed_admin_accounts(connection)
         _bootstrap_demo_dataset(connection)
+        _remove_demo_seed_activity(connection)
+        _mark_legacy_demo_objects(connection)
+        connection.execute("UPDATE objects SET coordinate_method = 'demo' WHERE verification_status = 'demo'")
         _normalize_demo_photo_sources(connection)
         _sync_missing_object_coordinates(connection)
 
@@ -347,6 +387,50 @@ def _ensure_objects_geolocation_columns(connection: sqlite3.Connection) -> None:
         connection.execute("ALTER TABLE objects ADD COLUMN latitude REAL")
     if "longitude" not in columns:
         connection.execute("ALTER TABLE objects ADD COLUMN longitude REAL")
+
+
+def _ensure_object_provenance_columns(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(objects)").fetchall()
+    }
+    if "source_name" not in columns:
+        connection.execute("ALTER TABLE objects ADD COLUMN source_name TEXT NOT NULL DEFAULT ''")
+    if "source_url" not in columns:
+        connection.execute("ALTER TABLE objects ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
+    if "source_date" not in columns:
+        connection.execute("ALTER TABLE objects ADD COLUMN source_date TEXT NOT NULL DEFAULT ''")
+    if "verification_status" not in columns:
+        connection.execute("ALTER TABLE objects ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'unverified'")
+
+
+def _ensure_object_registry_id_column(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(objects)").fetchall()
+    }
+    if "registry_id" not in columns:
+        connection.execute("ALTER TABLE objects ADD COLUMN registry_id TEXT NOT NULL DEFAULT ''")
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_objects_registry_id
+            ON objects(registry_id)
+            WHERE TRIM(registry_id) != ''
+        """
+    )
+
+
+def _ensure_coordinate_method_column(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(objects)").fetchall()
+    }
+    if "coordinate_method" not in columns:
+        connection.execute("ALTER TABLE objects ADD COLUMN coordinate_method TEXT NOT NULL DEFAULT 'unknown'")
+    connection.execute(
+        "UPDATE objects SET coordinate_method = 'unknown' "
+        "WHERE coordinate_method IS NULL OR TRIM(coordinate_method) = ''"
+    )
 
 
 def _ensure_feedback_vote_columns(connection: sqlite3.Connection) -> None:
@@ -372,6 +456,29 @@ def _ensure_feedback_vote_columns(connection: sqlite3.Connection) -> None:
     )
 
 
+def _ensure_admin_role_column(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(admins)").fetchall()
+    }
+    if "role" in columns:
+        return
+    connection.execute(
+        "ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'admin' "
+        "CHECK (role IN ('admin', 'editor', 'monitor'))"
+    )
+    connection.execute(
+        """
+        UPDATE admins
+        SET role = CASE
+            WHEN username = ? THEN 'admin'
+            WHEN username = 'editor' THEN 'editor'
+            WHEN username = 'monitor' THEN 'monitor'
+            ELSE 'admin'
+        END
+        """,
+        (DEFAULT_ADMIN_USERNAME,),
+    )
 def _seed_categories(connection: sqlite3.Connection) -> None:
     now = utc_now_iso()
     existing_names = {
@@ -401,7 +508,7 @@ def _seed_categories(connection: sqlite3.Connection) -> None:
 
 def _seed_admin_accounts(connection: sqlite3.Connection) -> None:
     now = utc_now_iso()
-    for username, password in DEFAULT_ADMIN_ACCOUNTS:
+    for username, password, role in DEFAULT_ADMIN_ACCOUNTS:
         if not username:
             continue
         existing = connection.execute(
@@ -412,30 +519,32 @@ def _seed_admin_accounts(connection: sqlite3.Connection) -> None:
             continue
         connection.execute(
             """
-            INSERT INTO admins (username, password_hash, created_at)
-            VALUES (?, ?, ?)
+            INSERT INTO admins (username, password_hash, role, created_at)
+            VALUES (?, ?, ?, ?)
             """,
-            (username, generate_password_hash(password), now),
+            (username, generate_password_hash(password), role, now),
         )
 
 
 def _bootstrap_demo_dataset(connection: sqlite3.Connection) -> None:
+    if not demo_data_enabled():
+        return
     version = _get_state(connection, "demo_seed_version")
     if version == CURRENT_DEMO_SEED_VERSION:
         return
 
     objects_count = int(connection.execute("SELECT COUNT(*) FROM objects").fetchone()[0])
-    votes_count = int(connection.execute("SELECT COUNT(*) FROM object_feedback_votes").fetchone()[0])
-    audit_count = int(connection.execute("SELECT COUNT(*) FROM admin_audit_log").fetchone()[0])
-    if objects_count and (votes_count or audit_count):
-        return
-    if objects_count > 0 and objects_count > DEMO_OBJECT_TARGET:
+    if objects_count:
+        if version:
+            _set_state(connection, "demo_seed_version", CURRENT_DEMO_SEED_VERSION)
         return
 
     _seed_demo_dataset(connection)
 
 
 def reseed_demo_dataset(force: bool = True) -> None:
+    if not demo_data_enabled():
+        raise ValueError("demo_data_disabled")
     with db_cursor(commit=True) as connection:
         if force:
             connection.execute("DELETE FROM object_feedback_votes")
@@ -451,6 +560,7 @@ def _seed_demo_dataset(connection: sqlite3.Connection) -> None:
     rows = []
     for item in default_repair_objects(target_count=DEMO_OBJECT_TARGET):
         row = _object_payload_from_dict(item, modified_at=now.isoformat())
+        row["verification_status"] = "demo"
         row["likes"] = 0
         row["dislikes"] = 0
         rows.append(row)
@@ -464,57 +574,62 @@ def _seed_demo_dataset(connection: sqlite3.Connection) -> None:
         INSERT INTO objects (
             name, category, district, locality, status, year, stage, description,
             responsible, customer, supervisor, contractor, progress, start_date,
-            deadline, updated_at, budget, risk, approximate_address, tags_json, photos_json, likes, dislikes, map_x, map_y, latitude, longitude, modified_at
+            deadline, updated_at, budget, risk, approximate_address, tags_json, photos_json,
+            source_name, source_url, source_date, verification_status, likes, dislikes,
+            map_x, map_y, latitude, longitude, modified_at
         )
         VALUES (
             :name, :category, :district, :locality, :status, :year, :stage, :description,
             :responsible, :customer, :supervisor, :contractor, :progress, :start_date,
-            :deadline, :updated_at, :budget, :risk, :approximate_address, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :latitude, :longitude, :modified_at
+            :deadline, :updated_at, :budget, :risk, :approximate_address, :tags_json, :photos_json,
+            :source_name, :source_url, :source_date, :verification_status, :likes, :dislikes,
+            :map_x, :map_y, :latitude, :longitude, :modified_at
         )
         """,
         rows,
     )
     _sync_missing_object_coordinates(connection)
 
-    admin_rows = connection.execute(
-        "SELECT id, username FROM admins ORDER BY id ASC"
-    ).fetchall()
-    object_rows = connection.execute(
-        "SELECT id, name, category, district, status, modified_at FROM objects ORDER BY id ASC"
-    ).fetchall()
-
-    _seed_feedback_votes(connection, object_rows, now)
-    _sync_feedback_counts(connection)
-    _seed_audit_log(connection, admin_rows, object_rows, now)
     _set_state(connection, "demo_seed_version", CURRENT_DEMO_SEED_VERSION)
+    _set_state(connection, "dataset_mode", "demo")
 
 
-def _seed_feedback_votes(
-    connection: sqlite3.Connection,
-    object_rows: list[sqlite3.Row],
-    now: datetime,
-) -> None:
-    votes_payload: list[tuple[int, str, str, str]] = []
-    for row in object_rows:
-        object_id = int(row["id"])
-        likes_target = (object_id * 3) % 13
-        dislikes_target = object_id % 4
-        for index in range(likes_target):
-            created_at = (now - timedelta(days=(object_id + index) % 110)).isoformat()
-            ip_hash = hash_feedback_ip(f"198.51.100.{(object_id + index) % 250 + 1}")
-            votes_payload.append((object_id, ip_hash, "like", created_at))
-        for index in range(dislikes_target):
-            created_at = (now - timedelta(days=(object_id + index + 17) % 140)).isoformat()
-            ip_hash = hash_feedback_ip(f"203.0.113.{(object_id + index + 41) % 250 + 1}")
-            votes_payload.append((object_id, ip_hash, "dislike", created_at))
-
-    connection.executemany(
-        """
-        INSERT INTO object_feedback_votes (object_id, ip_hash, vote, created_at)
-        VALUES (?, ?, ?, ?)
-        """,
-        votes_payload,
+def _remove_demo_seed_activity(connection: sqlite3.Connection) -> None:
+    if _get_state(connection, "demo_seed_activity_cleaned"):
+        return
+    reserved_ip_hashes = [
+        hash_feedback_ip(f"198.51.100.{address}")
+        for address in range(1, 251)
+    ] + [
+        hash_feedback_ip(f"203.0.113.{address}")
+        for address in range(1, 251)
+    ]
+    placeholders = ",".join("?" for _ in reserved_ip_hashes)
+    connection.execute(
+        f"DELETE FROM object_feedback_votes WHERE ip_hash IN ({placeholders})",
+        reserved_ip_hashes,
     )
+    connection.execute(
+        "DELETE FROM admin_audit_log WHERE user_agent = 'demo-seed/1.0'"
+    )
+    _sync_feedback_counts(connection)
+    _set_state(connection, "demo_seed_activity_cleaned", "2026-11-14")
+
+
+def _mark_legacy_demo_objects(connection: sqlite3.Connection) -> None:
+    if _get_state(connection, "object_provenance_initialized"):
+        return
+    seed_version = _get_state(connection, "demo_seed_version")
+    if seed_version:
+        connection.execute(
+            """
+            UPDATE objects
+            SET verification_status = 'demo'
+            WHERE source_name = '' AND source_url = '' AND source_date = ''
+            """
+        )
+        _set_state(connection, "dataset_mode", "demo")
+    _set_state(connection, "object_provenance_initialized", "2026-11-14")
 
 
 def _sync_feedback_counts(connection: sqlite3.Connection) -> None:
@@ -531,87 +646,6 @@ def _sync_feedback_counts(connection: sqlite3.Connection) -> None:
             WHERE vote = 'dislike' AND object_id = objects.id
         )
         """
-    )
-
-
-def _seed_audit_log(
-    connection: sqlite3.Connection,
-    admin_rows: list[sqlite3.Row],
-    object_rows: list[sqlite3.Row],
-    now: datetime,
-) -> None:
-    if not admin_rows:
-        return
-    admin_cycle = [dict(row) for row in admin_rows]
-    payload: list[tuple[Any, ...]] = []
-    action_cycle = [
-        "login_success",
-        "object_create",
-        "object_update",
-        "object_delete",
-        "map_regenerate",
-        "public_feedback_vote",
-        "logout",
-    ]
-    for index, object_row in enumerate(object_rows[:180]):
-        admin = admin_cycle[index % len(admin_cycle)]
-        action = action_cycle[index % len(action_cycle)]
-        created_at = (now - timedelta(hours=index * 3)).isoformat()
-        object_id = int(object_row["id"])
-        district = str(object_row["district"])
-        category = str(object_row["category"])
-        status = str(object_row["status"])
-        ip_hash = hash_feedback_ip(f"10.0.0.{(index % 220) + 1}") if action == "public_feedback_vote" else ""
-        details: dict[str, Any]
-        if action == "object_update":
-            details = {
-                "changed_fields": [
-                    {
-                        "field": "status",
-                        "before": STATUSES[index % len(STATUSES)],
-                        "after": status,
-                    },
-                    {
-                        "field": "updated_at",
-                        "before": f"II кв. {2024 + (index % 2)}",
-                        "after": str(object_row["modified_at"]),
-                    },
-                ]
-            }
-        elif action == "public_feedback_vote":
-            details = {
-                "vote": "like" if index % 4 else "dislike",
-                "source": "public_map",
-            }
-        else:
-            details = {"note": f"Тестовое событие {action}"}
-        payload.append(
-            (
-                created_at,
-                admin["id"] if action != "public_feedback_vote" else None,
-                admin["username"] if action != "public_feedback_vote" else "public",
-                action,
-                "object" if action not in {"login_success", "logout", "map_regenerate"} else "system",
-                object_id if action not in {"login_success", "logout", "map_regenerate"} else None,
-                str(object_row["name"]) if action not in {"login_success", "logout", "map_regenerate"} else "",
-                district if action not in {"login_success", "logout"} else "",
-                category if action not in {"login_success", "logout"} else "",
-                status if action not in {"login_success", "logout"} else "",
-                ip_hash,
-                "demo-seed/1.0",
-                json.dumps(details, ensure_ascii=False),
-            )
-        )
-
-    connection.executemany(
-        """
-        INSERT INTO admin_audit_log (
-            created_at, admin_id, username, action, entity_type, entity_id, entity_label,
-            district, category, status, ip_hash, user_agent, details_json
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        payload,
     )
 
 
@@ -660,14 +694,19 @@ def _normalize_demo_photo_sources(connection: sqlite3.Connection) -> int:
 def _sync_missing_object_coordinates(connection: sqlite3.Connection) -> int:
     missing_count = int(
         connection.execute(
-            "SELECT COUNT(*) FROM objects WHERE latitude IS NULL OR longitude IS NULL"
+            """SELECT COUNT(*) FROM objects
+               WHERE verification_status = 'demo'
+                 AND (latitude IS NULL OR longitude IS NULL)"""
         ).fetchone()[0]
     )
     if missing_count <= 0:
         return 0
 
     rows = connection.execute(
-        "SELECT * FROM objects ORDER BY id ASC"
+        """SELECT * FROM objects
+           WHERE verification_status = 'demo'
+             AND (latitude IS NULL OR longitude IS NULL)
+           ORDER BY id ASC"""
     ).fetchall()
     if not rows:
         return 0
@@ -700,7 +739,7 @@ def _sync_missing_object_coordinates(connection: sqlite3.Connection) -> int:
     connection.executemany(
         """
         UPDATE objects
-        SET latitude = ?, longitude = ?
+        SET latitude = ?, longitude = ?, coordinate_method = 'demo'
         WHERE id = ?
         """,
         updates,
@@ -725,6 +764,8 @@ def _ensure_object_coordinates(
     ).fetchone()
     if not row:
         return False
+    if str(row["verification_status"] or "unverified") != "demo":
+        return False
     if not force and row["latitude"] is not None and row["longitude"] is not None:
         return False
 
@@ -737,7 +778,7 @@ def _ensure_object_coordinates(
     connection.execute(
         """
         UPDATE objects
-        SET latitude = ?, longitude = ?
+        SET latitude = ?, longitude = ?, coordinate_method = 'demo'
         WHERE id = ?
         """,
         (float(resolved["latitude"]), float(resolved["longitude"]), object_id),
@@ -747,6 +788,27 @@ def _ensure_object_coordinates(
 
 def _object_payload_from_dict(data: dict[str, object], modified_at: str | None = None) -> dict[str, object]:
     normalized_photos = normalize_object_photos(list(data.get("photos", []) or []))
+    source_name = str(data.get("source_name", "")).strip()[:240]
+    source_url = str(data.get("source_url", "")).strip()[:1000]
+    if source_url and not source_url.lower().startswith(("https://", "http://")):
+        source_url = ""
+    source_date = str(data.get("source_date", "")).strip()[:40]
+    verification_status = str(data.get("verification_status", "unverified")).strip().lower()
+    if verification_status not in {"unverified", "verified", "demo"}:
+        verification_status = "unverified"
+    if verification_status == "verified" and not (source_name and source_date):
+        verification_status = "unverified"
+    coordinate_method = str(data.get("coordinate_method", "unknown") or "unknown").strip().lower()
+    if coordinate_method not in COORDINATE_METHODS:
+        coordinate_method = "unknown"
+    if verification_status == "demo":
+        coordinate_method = "demo"
+    elif (
+        data.get("latitude") is None
+        or data.get("longitude") is None
+        or coordinate_method == "demo"
+    ):
+        coordinate_method = "unknown"
     return {
         "name": str(data.get("name", "")).strip(),
         "category": normalize_category_name(data.get("category", "")),
@@ -769,6 +831,12 @@ def _object_payload_from_dict(data: dict[str, object], modified_at: str | None =
         "approximate_address": str(data.get("approximate_address", "")).strip(),
         "tags_json": json.dumps(list(data.get("tags", []) or []), ensure_ascii=False),
         "photos_json": json.dumps(normalized_photos, ensure_ascii=False),
+        "registry_id": str(data.get("registry_id", "")).strip()[:180],
+        "source_name": source_name,
+        "source_url": source_url,
+        "source_date": source_date,
+        "verification_status": verification_status,
+        "coordinate_method": coordinate_method,
         "likes": max(0, int(data.get("likes", 0) or 0)),
         "dislikes": max(0, int(data.get("dislikes", 0) or 0)),
         "map_x": data.get("map_x"),
@@ -803,6 +871,12 @@ def _row_to_object(row: sqlite3.Row, with_frontend_id: bool = False) -> dict[str
         "approximate_address": row["approximate_address"],
         "tags": json.loads(row["tags_json"] or "[]"),
         "photos": json.loads(row["photos_json"] or "[]"),
+        "registry_id": row["registry_id"] if "registry_id" in row.keys() else "",
+        "source_name": row["source_name"] if "source_name" in row.keys() else "",
+        "source_url": row["source_url"] if "source_url" in row.keys() else "",
+        "source_date": row["source_date"] if "source_date" in row.keys() else "",
+        "verification_status": row["verification_status"] if "verification_status" in row.keys() else "unverified",
+        "coordinate_method": row["coordinate_method"] if "coordinate_method" in row.keys() else "unknown",
         "likes": int(row["likes"] or 0),
         "dislikes": int(row["dislikes"] or 0),
         "map_x": row["map_x"],
@@ -840,6 +914,8 @@ def _summary_from_object(item: dict[str, object]) -> dict[str, object]:
         "latitude": item.get("latitude"),
         "longitude": item.get("longitude"),
         "photos_count": len(photos),
+        "verification_status": item.get("verification_status", "unverified"),
+        "coordinate_method": item.get("coordinate_method", "unknown"),
     }
 
 
@@ -875,13 +951,20 @@ def fetch_objects_for_map() -> list[dict[str, object]]:
 
 
 def list_public_objects() -> list[dict[str, object]]:
-    return [_summary_from_object(item) for item in fetch_objects_for_map()]
+    items = fetch_objects_for_map()
+    if not demo_data_enabled():
+        items = [
+            item for item in items
+            if item.get("verification_status") != "demo" and item.get("coordinate_method") != "demo"
+        ]
+    return [_summary_from_object(item) for item in items]
 
 
 def list_public_object_summaries() -> list[dict[str, object]]:
+    demo_filter = "" if demo_data_enabled() else "WHERE verification_status != 'demo' AND coordinate_method != 'demo'"
     with db_cursor() as connection:
         rows = connection.execute(
-            """
+            f"""
             SELECT
                 id,
                 name,
@@ -894,8 +977,10 @@ def list_public_object_summaries() -> list[dict[str, object]]:
                 description,
                 approximate_address,
                 latitude,
-                longitude
+                longitude,
+                coordinate_method
             FROM objects
+            {demo_filter}
             ORDER BY name COLLATE NOCASE ASC
             """
         ).fetchall()
@@ -914,6 +999,7 @@ def list_public_object_summaries() -> list[dict[str, object]]:
             "description_preview": _description_preview_from_text(row["description"]),
             "latitude": row["latitude"],
             "longitude": row["longitude"],
+            "coordinate_method": row["coordinate_method"] if "coordinate_method" in row.keys() else "unknown",
         }
         for row in rows
     ]
@@ -947,6 +1033,55 @@ def _object_filters_sql(
         sql += " AND status = ?"
         params.append(str(settings["status"]))
     return sql, params
+
+
+def _object_readiness_flags(item: dict[str, object]) -> dict[str, bool]:
+    verification_status = str(item.get("verification_status", "") or "")
+    coordinate_method = str(item.get("coordinate_method", "") or "")
+    is_demo = verification_status == "demo" or coordinate_method == "demo"
+    has_source = (
+        verification_status == "verified"
+        and bool(str(item.get("source_name", "") or "").strip())
+        and bool(str(item.get("source_date", "") or "").strip())
+    )
+    has_coordinates = (
+        item.get("latitude") is not None
+        and item.get("longitude") is not None
+        and coordinate_method in COUNTED_COORDINATE_METHODS
+    )
+    has_photo = _has_project_photo(item.get("photos", []))
+    return {
+        "demo": is_demo,
+        "source": has_source,
+        "coordinates": has_coordinates,
+        "photo": has_photo,
+        "complete": has_source and has_coordinates and has_photo,
+    }
+
+
+def _matches_object_readiness(item: dict[str, object], readiness: str) -> bool:
+    flags = _object_readiness_flags(item)
+    if readiness == "demo":
+        return flags["demo"]
+    if flags["demo"]:
+        return False
+    if readiness == "incomplete":
+        return not flags["complete"]
+    if readiness == "source":
+        return not flags["source"]
+    if readiness == "coordinates":
+        return not flags["coordinates"]
+    if readiness == "photo":
+        return not flags["photo"]
+    if readiness == "complete":
+        return flags["complete"]
+    return True
+
+
+def _objects_matching_readiness(filters: dict[str, object] | None, readiness: str) -> list[dict[str, object]]:
+    base_filters = {key: value for key, value in (filters or {}).items() if key != "readiness"}
+    items = _list_objects_fuzzy(base_filters) if base_filters.get("q") else list_objects(base_filters)
+    return [item for item in items if _matches_object_readiness(item, readiness)]
 
 
 def _object_search_values(item: dict[str, object]) -> tuple[object, ...]:
@@ -991,6 +1126,9 @@ def _list_objects_fuzzy(filters: dict[str, object] | None = None) -> list[dict[s
 
 def count_objects(filters: dict[str, object] | None = None) -> int:
     settings = filters or {}
+    readiness = str(settings.get("readiness", "") or "").strip()
+    if readiness in OBJECT_READINESS_FILTERS:
+        return len(_objects_matching_readiness(settings, readiness))
     if settings.get("q"):
         return len(_list_objects_fuzzy(settings))
     sql, params = _object_filters_sql(settings)
@@ -1004,6 +1142,14 @@ def list_objects(
     offset: int = 0,
 ) -> list[dict[str, object]]:
     settings = filters or {}
+    readiness = str(settings.get("readiness", "") or "").strip()
+    if readiness in OBJECT_READINESS_FILTERS:
+        items = _objects_matching_readiness(settings, readiness)
+        safe_offset = max(0, int(offset))
+        if limit is None:
+            return items[safe_offset:]
+        safe_limit = max(1, min(int(limit), 500))
+        return items[safe_offset : safe_offset + safe_limit]
     if settings.get("q"):
         items = _list_objects_fuzzy(settings)
         if limit is None:
@@ -1030,21 +1176,44 @@ def get_object(object_id: int, with_frontend_id: bool = False) -> dict[str, obje
     return _row_to_object(row, with_frontend_id=with_frontend_id) if row else None
 
 
+def _ensure_registry_id_available(
+    connection: sqlite3.Connection,
+    registry_id: str,
+    *,
+    exclude_object_id: int | None = None,
+) -> None:
+    normalized = str(registry_id or "").strip()
+    if not normalized:
+        return
+    query = "SELECT id FROM objects WHERE registry_id = ?"
+    params: list[object] = [normalized]
+    if exclude_object_id is not None:
+        query += " AND id != ?"
+        params.append(int(exclude_object_id))
+    if connection.execute(query + " LIMIT 1", params).fetchone():
+        raise ValueError(f"Номер записи реестра «{normalized}» уже закреплён за другим объектом.")
+
+
 def create_object(data: dict[str, object]) -> int:
     payload = _object_payload_from_dict(data)
     with db_cursor(commit=True) as connection:
         payload["category"] = _ensure_category(connection, payload["category"])
+        _ensure_registry_id_available(connection, str(payload["registry_id"]))
         cursor = connection.execute(
             """
             INSERT INTO objects (
                 name, category, district, locality, status, year, stage, description,
                 responsible, customer, supervisor, contractor, progress, start_date,
-                deadline, updated_at, budget, risk, approximate_address, tags_json, photos_json, likes, dislikes, map_x, map_y, latitude, longitude, modified_at
+                deadline, updated_at, budget, risk, approximate_address, tags_json, photos_json,
+                registry_id, source_name, source_url, source_date, verification_status,
+                likes, dislikes, map_x, map_y, latitude, longitude, coordinate_method, modified_at
             )
             VALUES (
                 :name, :category, :district, :locality, :status, :year, :stage, :description,
                 :responsible, :customer, :supervisor, :contractor, :progress, :start_date,
-                :deadline, :updated_at, :budget, :risk, :approximate_address, :tags_json, :photos_json, :likes, :dislikes, :map_x, :map_y, :latitude, :longitude, :modified_at
+                :deadline, :updated_at, :budget, :risk, :approximate_address, :tags_json, :photos_json,
+                :registry_id, :source_name, :source_url, :source_date, :verification_status,
+                :likes, :dislikes, :map_x, :map_y, :latitude, :longitude, :coordinate_method, :modified_at
             )
             """,
             payload,
@@ -1060,6 +1229,7 @@ def update_object(object_id: int, data: dict[str, object]) -> None:
     payload["id"] = object_id
     with db_cursor(commit=True) as connection:
         payload["category"] = _ensure_category(connection, payload["category"])
+        _ensure_registry_id_available(connection, str(payload["registry_id"]), exclude_object_id=object_id)
         connection.execute(
             """
             UPDATE objects
@@ -1085,12 +1255,18 @@ def update_object(object_id: int, data: dict[str, object]) -> None:
                 approximate_address = :approximate_address,
                 tags_json = :tags_json,
                 photos_json = :photos_json,
+                registry_id = :registry_id,
+                source_name = :source_name,
+                source_url = :source_url,
+                source_date = :source_date,
+                verification_status = :verification_status,
                 likes = :likes,
                 dislikes = :dislikes,
                 map_x = :map_x,
                 map_y = :map_y,
                 latitude = :latitude,
                 longitude = :longitude,
+                coordinate_method = :coordinate_method,
                 modified_at = :modified_at
             WHERE id = :id
             """,
@@ -1116,6 +1292,7 @@ def get_admin_by_username(username: str) -> dict[str, object] | None:
     return {
         "id": int(row["id"]),
         "username": row["username"],
+        "role": row["role"] if "role" in row.keys() else "admin",
         "password_hash": row["password_hash"],
     }
 
@@ -1123,10 +1300,14 @@ def get_admin_by_username(username: str) -> dict[str, object] | None:
 def get_admin(admin_id: int) -> dict[str, object] | None:
     with db_cursor() as connection:
         row = connection.execute(
-            "SELECT id, username FROM admins WHERE id = ?",
+            "SELECT id, username, role FROM admins WHERE id = ?",
             (admin_id,),
         ).fetchone()
-    return {"id": int(row["id"]), "username": row["username"]} if row else None
+    return {
+        "id": int(row["id"]),
+        "username": row["username"],
+        "role": row["role"] if "role" in row.keys() else "admin",
+    } if row else None
 
 
 def list_categories() -> list[str]:
@@ -1285,9 +1466,102 @@ def delete_category(name: str) -> dict[str, object]:
 def list_admins() -> list[dict[str, object]]:
     with db_cursor() as connection:
         rows = connection.execute(
-            "SELECT id, username, created_at FROM admins ORDER BY username COLLATE NOCASE ASC"
+            "SELECT id, username, role, created_at FROM admins ORDER BY username COLLATE NOCASE ASC"
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def _validate_admin_account(username: str, password: str | None, role: str | None = None) -> tuple[str, str | None, str | None]:
+    if not isinstance(username, str):
+        raise ValueError("invalid_username")
+    if password is not None and not isinstance(password, str):
+        raise ValueError("invalid_password")
+    if role is not None and not isinstance(role, str):
+        raise ValueError("invalid_role")
+    clean_username = username.strip()
+    clean_password = password
+    clean_role = role.strip().lower() if role is not None else None
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", clean_username):
+        raise ValueError("invalid_username")
+    if clean_password is not None and not 12 <= len(clean_password) <= 256:
+        raise ValueError("invalid_password")
+    if clean_role is not None and clean_role not in {"admin", "editor", "monitor"}:
+        raise ValueError("invalid_role")
+    return clean_username, clean_password, clean_role
+
+
+def create_admin_account(username: str, password: str, role: str) -> dict[str, object]:
+    clean_username, clean_password, clean_role = _validate_admin_account(username, password, role)
+    if clean_password is None or clean_role is None:
+        raise ValueError("invalid_payload")
+    with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        duplicate = connection.execute(
+            "SELECT 1 FROM admins WHERE lower(username) = lower(?) LIMIT 1", (clean_username,)
+        ).fetchone()
+        if duplicate:
+            raise ValueError("duplicate_username")
+        cursor = connection.execute(
+            "INSERT INTO admins (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+            (clean_username, generate_password_hash(clean_password), clean_role, utc_now_iso()),
+        )
+        row = connection.execute(
+            "SELECT id, username, role, created_at FROM admins WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
+    return dict(row)
+
+
+def update_admin_account(
+    admin_id: int,
+    *,
+    role: str | None = None,
+    password: str | None = None,
+) -> dict[str, object]:
+    if role is None and password is None:
+        raise ValueError("empty_update")
+    _, clean_password, clean_role = _validate_admin_account("valid-user", password, role)
+    with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT id, username, role, created_at FROM admins WHERE id = ?", (admin_id,)
+        ).fetchone()
+        if not row:
+            raise ValueError("not_found")
+        previous_role = str(row["role"])
+        if previous_role == "admin" and clean_role is not None and clean_role != "admin":
+            admin_count = int(connection.execute("SELECT COUNT(*) FROM admins WHERE role = 'admin'").fetchone()[0])
+            if admin_count <= 1:
+                raise ValueError("last_admin_required")
+        updates: list[str] = []
+        values: list[object] = []
+        if clean_role is not None:
+            updates.append("role = ?")
+            values.append(clean_role)
+        if clean_password is not None:
+            updates.append("password_hash = ?")
+            values.append(generate_password_hash(clean_password))
+        values.append(admin_id)
+        connection.execute(f"UPDATE admins SET {', '.join(updates)} WHERE id = ?", values)
+        result = connection.execute(
+            "SELECT id, username, role, created_at FROM admins WHERE id = ?", (admin_id,)
+        ).fetchone()
+    return dict(result)
+
+
+def delete_admin_account(admin_id: int) -> dict[str, object]:
+    with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT id, username, role, created_at FROM admins WHERE id = ?", (admin_id,)
+        ).fetchone()
+        if not row:
+            raise ValueError("not_found")
+        if str(row["role"]) == "admin":
+            admin_count = int(connection.execute("SELECT COUNT(*) FROM admins WHERE role = 'admin'").fetchone()[0])
+            if admin_count <= 1:
+                raise ValueError("last_admin_required")
+        connection.execute("DELETE FROM admins WHERE id = ?", (admin_id,))
+    return dict(row)
 
 
 def verify_admin_credentials(username: str, password: str) -> dict[str, object] | None:
@@ -1296,7 +1570,11 @@ def verify_admin_credentials(username: str, password: str) -> dict[str, object] 
         return None
     if not check_password_hash(str(admin["password_hash"]), password):
         return None
-    return {"id": int(admin["id"]), "username": str(admin["username"])}
+    return {
+        "id": int(admin["id"]),
+        "username": str(admin["username"]),
+        "role": str(admin.get("role", "admin")),
+    }
 
 
 def log_audit_event(
@@ -1486,6 +1764,142 @@ def get_object_stats() -> dict[str, object]:
             ).fetchall()
         }
     return {"total": total, "by_category": by_category, "by_status": by_status}
+
+
+def _has_project_photo(photos_json: object) -> bool:
+    if isinstance(photos_json, list):
+        photos = photos_json
+    else:
+        try:
+            photos = json.loads(str(photos_json or "[]"))
+        except (TypeError, ValueError):
+            return False
+    if not isinstance(photos, list):
+        return False
+    for photo in photos:
+        if not isinstance(photo, dict) or str(photo.get("type", "image")).strip().lower() != "image":
+            continue
+        source = str(photo.get("src", "") or "").strip()
+        if source and not source.lower().startswith("/api/demo-photo/") and not DEMO_PHOTO_SOURCE_PATTERN.match(source):
+            return True
+    return False
+
+
+def list_poll_project_candidates() -> list[dict[str, object]]:
+    counted_methods = tuple(sorted(COUNTED_COORDINATE_METHODS))
+    method_placeholders = ", ".join("?" for _ in counted_methods)
+    with db_cursor() as connection:
+        rows = connection.execute(
+            f"""
+            SELECT id, name, category, district, locality, year, photos_json
+            FROM objects
+            WHERE verification_status = 'verified'
+              AND TRIM(source_name) != '' AND TRIM(source_date) != ''
+              AND latitude IS NOT NULL AND longitude IS NOT NULL
+              AND coordinate_method IN ({method_placeholders})
+            ORDER BY name COLLATE NOCASE ASC, id ASC
+            """,
+            counted_methods,
+        ).fetchall()
+    return [
+        {
+            "db_id": int(row["id"]),
+            "name": str(row["name"]),
+            "category": str(row["category"]),
+            "district": str(row["district"]),
+            "locality": str(row["locality"]),
+            "year": row["year"],
+        }
+        for row in rows
+        if _has_project_photo(row["photos_json"])
+    ]
+
+
+def get_public_data_readiness() -> dict[str, object]:
+    with db_cursor() as connection:
+        total = int(connection.execute("SELECT COUNT(*) FROM objects").fetchone()[0])
+        statuses = {
+            str(row["verification_status"]): int(row["count"])
+            for row in connection.execute(
+                "SELECT verification_status, COUNT(*) AS count FROM objects GROUP BY verification_status"
+            ).fetchall()
+        }
+        with_coordinates = int(connection.execute(
+            "SELECT COUNT(*) FROM objects WHERE latitude IS NOT NULL AND longitude IS NOT NULL"
+        ).fetchone()[0])
+        countable_methods = tuple(sorted(COUNTED_COORDINATE_METHODS))
+        method_placeholders = ", ".join("?" for _ in countable_methods)
+        verified_coordinate_rows = connection.execute(
+            f"""
+            SELECT photos_json FROM objects
+            WHERE verification_status = 'verified'
+              AND latitude IS NOT NULL AND longitude IS NOT NULL
+              AND coordinate_method IN ({method_placeholders})
+            """,
+            countable_methods,
+        ).fetchall()
+        verified_with_coordinates = len(verified_coordinate_rows)
+        verified_with_photos = sum(_has_project_photo(row["photos_json"]) for row in verified_coordinate_rows)
+        locality_rows = connection.execute(
+            f"""
+            SELECT DISTINCT locality FROM objects
+            WHERE verification_status = 'verified'
+              AND latitude IS NOT NULL AND longitude IS NOT NULL
+              AND coordinate_method IN ({method_placeholders})
+              AND TRIM(locality) != ''
+            """,
+            countable_methods,
+        ).fetchall()
+        verified_locality_keys = set()
+        for row in locality_rows:
+            locality = str(row["locality"]).strip().casefold().replace("ё", "е")
+            locality = re.sub(
+                r"^(?:г(?:ород)?|пгт|рп|с(?:ело)?|п(?:ос[её]лок)?|д(?:еревня)?|ст(?:аница)?)[\s.,:-]+",
+                "",
+                locality,
+            )
+            key = re.sub(r"[^0-9a-zа-я]+", "", locality)
+            if key:
+                verified_locality_keys.add(key)
+        verified_localities = len(verified_locality_keys)
+        approximate_with_coordinates = int(connection.execute(
+            """SELECT COUNT(*) FROM objects
+               WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+                 AND coordinate_method = 'approximate'"""
+        ).fetchone()[0])
+        location_review_count = int(connection.execute(
+            f"""SELECT COUNT(*) FROM objects
+                WHERE verification_status != 'demo'
+                  AND (latitude IS NULL OR longitude IS NULL
+                       OR coordinate_method NOT IN ({method_placeholders}))""",
+            countable_methods,
+        ).fetchone()[0])
+        category_count = int(connection.execute("SELECT COUNT(*) FROM categories").fetchone()[0])
+    demo_count = statuses.get("demo", 0)
+    verified_count = statuses.get("verified", 0)
+    mode = "demo" if total and demo_count == total else (
+        "verified" if total and verified_count == total else
+        "mixed" if demo_count or verified_count else
+        "unverified"
+    )
+    return {
+        "total": total,
+        "verified": verified_count,
+        "unverified": statuses.get("unverified", 0),
+        "demo": demo_count,
+        "with_coordinates": with_coordinates,
+        "verified_with_coordinates": verified_with_coordinates,
+        "verified_with_photos": verified_with_photos,
+        "verified_photo_missing": verified_with_coordinates - verified_with_photos,
+        "approximate_with_coordinates": approximate_with_coordinates,
+        "location_review_count": location_review_count,
+        "verified_localities": verified_localities,
+        "category_count": category_count,
+        "registry_target": 500,
+        "is_demo_only": bool(total and demo_count == total),
+        "demo_hidden": not demo_data_enabled(),
+        "mode": mode,
+    }
 
 
 def get_monitoring_snapshot(filters: dict[str, object] | None = None) -> dict[str, object]:
@@ -1696,10 +2110,13 @@ def get_public_object_feedback(
     client_token_hash = hash_feedback_client_token(client_token)
     with db_cursor() as connection:
         row = connection.execute(
-            "SELECT likes, dislikes FROM objects WHERE id = ?",
+            "SELECT likes, dislikes, verification_status, coordinate_method FROM objects WHERE id = ?",
             (object_id,),
         ).fetchone()
-        if not row:
+        if not row or (
+            not demo_data_enabled()
+            and (row["verification_status"] == "demo" or row["coordinate_method"] == "demo")
+        ):
             return None
         existing_row = _find_existing_feedback_vote(connection, object_id, ip_hash, client_token_hash)
         existing_vote = str(existing_row["vote"]) if existing_row else None
@@ -1730,10 +2147,13 @@ def add_object_feedback(
 
     with db_cursor(commit=True) as connection:
         object_row = connection.execute(
-            "SELECT likes, dislikes FROM objects WHERE id = ?",
+            "SELECT likes, dislikes, verification_status, coordinate_method FROM objects WHERE id = ?",
             (object_id,),
         ).fetchone()
-        if not object_row:
+        if not object_row or (
+            not demo_data_enabled()
+            and (object_row["verification_status"] == "demo" or object_row["coordinate_method"] == "demo")
+        ):
             return None
         existing_vote = _find_existing_feedback_vote(connection, object_id, ip_hash, client_token_hash)
         if existing_vote:
@@ -1837,6 +2257,7 @@ def diff_object_payload(before: dict[str, object], after: dict[str, object]) -> 
         "budget",
         "risk",
         "approximate_address",
+        "registry_id",
         "tags",
         "photos",
         "map_x",

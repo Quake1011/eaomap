@@ -89,6 +89,11 @@ def runtime_dev() -> bool:
     return default
 
 
+def demo_data_enabled() -> bool:
+    """Enable seeded and public demo records in development, with an explicit production opt-in."""
+    return _env_bool("EAO_DEMO_DATA_ENABLED", runtime_dev())
+
+
 def service_enabled(name: str) -> bool:
     env_name = f"EAO_{name.upper()}_ENABLED"
     default = bool(_get("services", name, "enabled", default=True))
@@ -108,6 +113,11 @@ def service_port(name: str) -> int:
     }
     default = int(_get("services", name, "port", default=8000))
     return _env_int(env_map.get(name, f"{name.upper()}_PORT"), default)
+
+
+def service_threads(name: str) -> int:
+    default = int(_get("services", name, "threads", default=16 if name != "db" else 8))
+    return max(1, min(128, _env_int(f"{name.upper()}_THREADS", default)))
 
 
 def service_public_url(name: str) -> str:
@@ -172,6 +182,29 @@ def editor_password() -> str:
 
 def monitor_password() -> str:
     return _env_str("EAO_MONITOR_PASSWORD", str(_get("security", "monitor_password", default="monitor12345")))
+
+
+def validate_runtime_security() -> None:
+    if runtime_dev():
+        return
+    issues: list[str] = []
+    secret = admin_secret()
+    passwords = (default_admin_password(), editor_password(), monitor_password())
+    if secret == "eao-admin-dev-secret" or len(secret) < 32:
+        issues.append("EAO_ADMIN_SECRET must be a unique secret with at least 32 characters")
+    for name, value, development_value in zip(
+        ("EAO_ADMIN_PASSWORD", "EAO_EDITOR_PASSWORD", "EAO_MONITOR_PASSWORD"),
+        passwords,
+        ("admin12345", "editor12345", "monitor12345"),
+    ):
+        if value == development_value or len(value) < 12:
+            issues.append(f"{name} must be replaced with a unique password of at least 12 characters")
+    if len(set(passwords)) != len(passwords):
+        issues.append("EAO_ADMIN_PASSWORD, EAO_EDITOR_PASSWORD, and EAO_MONITOR_PASSWORD must differ")
+    if service_enabled("db") and feature_enabled("db_service", True) and len(internal_token()) < 32:
+        issues.append("EAO_INTERNAL_TOKEN must have at least 32 characters when the DB service is enabled")
+    if issues:
+        raise RuntimeError("production_security_not_configured: " + "; ".join(issues))
 
 
 def feature_enabled(name: str, default: bool = True) -> bool:

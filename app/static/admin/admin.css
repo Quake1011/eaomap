@@ -1,16 +1,16 @@
 :root {
-  --bg: #f4f7fa;
+  --bg: #f8fafc;
   --surface: #ffffff;
-  --surface-muted: #f8fbfd;
-  --border: #d8e1e8;
-  --text: #182938;
-  --text-soft: #5b6e7f;
-  --accent: #173a56;
-  --accent-soft: #eef4f8;
-  --accent-warm: #c78a2c;
-  --danger: #8e2b24;
-  --success: #216a43;
-  --shadow: 0 20px 48px rgba(15, 31, 48, 0.08);
+  --surface-muted: #f1f5f9;
+  --border: rgba(226,232,240,0.82);
+  --text: #0f172a;
+  --text-soft: #475569;
+  --accent: #126c5a;
+  --accent-soft: #eefdf7;
+  --accent-warm: #64748b;
+  --danger: #dc2626;
+  --success: #16a34a;
+  --shadow: 0 1px 2px rgba(16,24,40,0.08);
 }
 
 * {
@@ -23,7 +23,7 @@ body {
   min-height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: "Onest", "Segoe UI", sans-serif;
+  font-family: Inter, Arial, system-ui, sans-serif;
 }
 
 a {
@@ -47,7 +47,11 @@ select {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 18px 26px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  min-height: 56px;
+  padding: 8px 24px;
   border-bottom: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(10px);
@@ -80,6 +84,7 @@ select {
   align-items: center;
   min-height: 38px;
   padding: 0 14px;
+  border-radius: 6px;
   border: 1px solid transparent;
   color: var(--text-soft);
   font-size: 14px;
@@ -87,9 +92,9 @@ select {
 }
 
 .admin-nav-link.is-active {
-  border-color: var(--border);
-  background: var(--surface);
-  color: var(--accent);
+  border-color: rgba(18,108,90,0.1);
+  background: var(--accent-soft);
+  color: #115648;
 }
 
 .admin-link {
@@ -114,6 +119,7 @@ select {
 .flash {
   padding: 12px 16px;
   border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -169,6 +175,7 @@ select {
   justify-content: center;
   min-height: 44px;
   padding: 0 18px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: var(--surface);
   color: var(--text);
@@ -210,6 +217,7 @@ select {
 .panel {
   padding: 20px;
   border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -236,11 +244,12 @@ select {
 .stat-card {
   padding: 18px;
   border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--surface);
 }
 
 .stat-card-strong {
-  background: linear-gradient(135deg, var(--accent) 0%, #264c6b 100%);
+  background: var(--accent);
   color: #fff;
 }
 
@@ -405,7 +414,7 @@ select {
 
 .audit-details {
   margin: 0;
-  font: 12px/1.5 "Onest", "Segoe UI", Arial, sans-serif;
+  font: 12px/1.5 Inter, Arial, system-ui, sans-serif;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text-soft);
@@ -470,7 +479,7 @@ select {
   padding-right: 4px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: rgba(23, 58, 86, 0.22) transparent;
+  scrollbar-color: rgba(100, 116, 139, 0.22) transparent;
 }
 
 .category-manager-list::-webkit-scrollbar {
@@ -483,7 +492,7 @@ select {
 
 .category-manager-list::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(23, 58, 86, 0.22);
+  background: rgba(100, 116, 139, 0.22);
 }
 
 .category-manager-item {
@@ -491,7 +500,7 @@ select {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   padding: 8px;
-  border: 1px solid rgba(23, 58, 86, 0.12);
+  border: 1px solid var(--border);
   background: var(--surface);
 }
 
@@ -544,7 +553,7 @@ select {
   display: grid;
   gap: 12px;
   padding: 14px 16px;
-  border: 1px dashed rgba(23, 58, 86, 0.16);
+  border: 1px dashed rgba(148,163,184,0.52);
   background: var(--surface-muted);
 }
 
@@ -568,7 +577,7 @@ select {
 
 .bulk-tools-copy code {
   padding: 2px 6px;
-  background: rgba(23, 58, 86, 0.08);
+  background: var(--accent-soft);
 }
 
 .inline-field {
@@ -600,8 +609,9 @@ select {
 .field-textarea:focus,
 .searchbar-input:focus {
   outline: none;
-  border-color: #7e98b0;
+  border-color: var(--accent);
   background: #fff;
+  box-shadow: 0 0 0 3px rgba(215,248,235,0.9);
 }
 
 .status-chip {
@@ -798,11 +808,10 @@ select {
   max-height: 320px;
   overflow: auto;
   padding: 8px;
-  border: 1px solid rgba(23, 58, 86, 0.18);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.98);
-  box-shadow: 0 20px 44px rgba(15, 42, 63, 0.14);
-  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16,24,40,0.08), 0 16px 30px -22px rgba(16,24,40,0.48);
 }
 
 .geo-suggest-panel[hidden] {
@@ -810,8 +819,8 @@ select {
 }
 
 .geo-suggest-input[aria-expanded="true"] {
-  border-color: rgba(23, 58, 86, 0.26);
-  box-shadow: 0 0 0 3px rgba(53, 114, 160, 0.08);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(215,248,235,0.9);
 }
 
 .geo-suggest-item {
@@ -820,7 +829,7 @@ select {
   width: 100%;
   padding: 10px 12px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 6px;
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -829,7 +838,7 @@ select {
 
 .geo-suggest-item:hover,
 .geo-suggest-item.is-active {
-  background: #edf5fb;
+  background: var(--accent-soft);
 }
 
 .geo-suggest-item-head {
@@ -849,8 +858,8 @@ select {
   flex-shrink: 0;
   padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(23, 58, 86, 0.08);
-  color: #173a56;
+  background: var(--accent-soft);
+  color: #115648;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -875,7 +884,8 @@ select {
   position: relative;
   min-height: 520px;
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, #eef5fb 0%, #f8fbfd 100%);
+  border-radius: 8px;
+  background: var(--surface-muted);
   overflow: hidden;
   touch-action: none;
   user-select: none;
@@ -934,7 +944,7 @@ select {
 
 .admin-map-picker .map-picker-marker-pin {
   fill: rgba(255, 255, 255, 0.98);
-  stroke: rgba(23, 58, 86, 0.32);
+  stroke: rgba(18,108,90,0.32);
   stroke-width: 1.4;
 }
 
@@ -945,8 +955,8 @@ select {
 }
 
 .admin-map-picker .map-picker-marker-label {
-  fill: #173a56;
-  font: 800 11px/1 "Onest", "Segoe UI", Arial, sans-serif;
+  fill: #115648;
+  font: 700 11px/1 Inter, Arial, system-ui, sans-serif;
   text-anchor: middle;
 }
 
@@ -972,8 +982,14 @@ select {
   width: min(460px, 100%);
   padding: 28px;
   border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+
+:where(button, input, select, textarea, a):focus-visible {
+  outline: 3px solid rgba(18,108,90,0.42);
+  outline-offset: 2px;
 }
 
 .auth-form {

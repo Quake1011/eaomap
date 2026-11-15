@@ -24,11 +24,13 @@ const {
 const picker = document.getElementById("admin-map-picker");
 const latitudeInput = document.getElementById("map-latitude-input");
 const longitudeInput = document.getElementById("map-longitude-input");
+const coordinateMethodInput = document.getElementById("map-coordinate-method");
 const approximateSuggest = document.getElementById("map-approximate-suggest");
 const approximateAddressInput = document.getElementById("map-approximate-address-input");
 const approximateAddressValueInput = document.getElementById("map-approximate-address-value");
 const approximateSuggestList = document.getElementById("map-approximate-suggestions");
 const approximateButton = document.getElementById("map-picker-approximate");
+const placeApproximateButton = document.getElementById("map-picker-place-approximate");
 const clearButton = document.getElementById("map-picker-clear");
 const resetButton = document.getElementById("map-picker-reset");
 const zoomInButton = document.getElementById("map-picker-zoom-in");
@@ -572,9 +574,10 @@ async function initMapPicker() {
       }
     };
 
-    const setCoordinate = (latitude, longitude, fit = false) => {
+    const setCoordinate = (latitude, longitude, fit = false, method = "unknown") => {
       latitudeInput.value = formatCoordinate(latitude);
       longitudeInput.value = formatCoordinate(longitude);
+      if (coordinateMethodInput) coordinateMethodInput.value = method;
       syncMarkerFromInputs();
       if (fit) {
         map.getView().animate({
@@ -623,6 +626,7 @@ async function initMapPicker() {
       approximateAddress,
       statusMessage = "Определяем примерную точку…",
       busyLabel = "Поиск…",
+      actionButton = approximateButton,
     }) => {
       const resolvedDistrict = String(district || "").trim();
       const resolvedLocality = String(locality || "").trim();
@@ -631,10 +635,10 @@ async function initMapPicker() {
         throw new Error("Укажите населённый пункт или ориентир, чтобы найти примерную точку.");
       }
 
-      const originalLabel = approximateButton?.textContent;
-      if (approximateButton) {
-        approximateButton.disabled = true;
-        approximateButton.textContent = busyLabel;
+      const originalLabel = actionButton?.textContent;
+      if (actionButton) {
+        actionButton.disabled = true;
+        actionButton.textContent = busyLabel;
       }
       setPickerStatus(statusMessage);
       try {
@@ -645,7 +649,7 @@ async function initMapPicker() {
           locality: resolvedLocality,
           approximate_address: resolvedApproximateAddress,
         });
-        setCoordinate(result.latitude, result.longitude, true);
+        setCoordinate(result.latitude, result.longitude, true, "approximate");
         setPickerStatus(result.hint || "Примерная точка выставлена.");
         return result;
       } catch (error) {
@@ -653,9 +657,9 @@ async function initMapPicker() {
         setPickerStatus(message, true);
         throw error;
       } finally {
-        if (approximateButton) {
-          approximateButton.disabled = false;
-          approximateButton.textContent = originalLabel || "Найти в OSM";
+        if (actionButton) {
+          actionButton.disabled = false;
+          actionButton.textContent = originalLabel || "Поставить примерно";
         }
       }
     };
@@ -735,8 +739,8 @@ async function initMapPicker() {
         const latitude = Number(suggestion.latitude);
         const longitude = Number(suggestion.longitude);
         if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
-          setCoordinate(latitude, longitude, true);
-          setPickerStatus(suggestion.hint || "Точная точка выставлена по адресу из OSM.");
+          setCoordinate(latitude, longitude, true, "address_geocode");
+          setPickerStatus(suggestion.hint || "Точка выбрана по результату поиска OSM.");
           return;
         }
       }
@@ -765,7 +769,7 @@ async function initMapPicker() {
       renderSuggestionItems(items);
     };
 
-    const searchAddressInOsm = async ({ fallbackToApproximate = true } = {}) => {
+    const searchAddressInOsm = async ({ fallbackToApproximate = false } = {}) => {
       const district = String(districtInput?.value || "").trim();
       const locality = String(localityInput?.value || "").trim();
       const approximateAddress = readApproximateAddressValue();
@@ -808,7 +812,7 @@ async function initMapPicker() {
       } finally {
         if (approximateButton) {
           approximateButton.disabled = false;
-          approximateButton.textContent = originalLabel || "Найти в OSM";
+          approximateButton.textContent = originalLabel || "Найти адрес";
         }
       }
 
@@ -848,13 +852,18 @@ async function initMapPicker() {
     map.on("singleclick", (event) => {
       const [longitude, latitude] = toLonLat(event.coordinate);
       setCoordinate(latitude, longitude);
-      setPickerStatus("Точку можно сохранить как есть или скорректировать дальше.");
+      setPickerStatus("Точка поставлена. Выберите основание привязки и проверьте совпадение перед сохранением.");
     });
 
-    latitudeInput.addEventListener("input", syncMarkerFromInputs);
-    longitudeInput.addEventListener("input", syncMarkerFromInputs);
+    const markCoordinateAsUnverified = () => {
+      if (coordinateMethodInput) coordinateMethodInput.value = "unknown";
+      syncMarkerFromInputs();
+    };
+    latitudeInput.addEventListener("input", markCoordinateAsUnverified);
+    longitudeInput.addEventListener("input", markCoordinateAsUnverified);
     approximateAddressInput?.addEventListener("focus", renderSuggestions);
     approximateAddressInput?.addEventListener("input", () => {
+      if (coordinateMethodInput) coordinateMethodInput.value = "unknown";
       syncApproximateAddressValue();
       setPickerStatus("");
       renderSuggestions();
@@ -897,12 +906,14 @@ async function initMapPicker() {
       suggestState.closeTimer = window.setTimeout(closeSuggestions, 140);
     });
     localityInput?.addEventListener("input", () => {
+      if (coordinateMethodInput) coordinateMethodInput.value = "unknown";
       setPickerStatus("");
       if (document.activeElement === approximateAddressInput) {
         renderSuggestions();
       }
     });
     districtInput?.addEventListener("change", () => {
+      if (coordinateMethodInput) coordinateMethodInput.value = "unknown";
       setPickerStatus("");
       if (document.activeElement === approximateAddressInput) {
         renderSuggestions();
@@ -916,6 +927,7 @@ async function initMapPicker() {
     clearButton?.addEventListener("click", () => {
       latitudeInput.value = "";
       longitudeInput.value = "";
+      if (coordinateMethodInput) coordinateMethodInput.value = "unknown";
       markerSource.clear();
       setPickerStatus("");
     });
@@ -931,11 +943,25 @@ async function initMapPicker() {
     approximateButton?.addEventListener("click", async () => {
       await searchAddressInOsm();
     });
+    placeApproximateButton?.addEventListener("click", async () => {
+      try {
+        await runApproximateLookup({
+          district: String(districtInput?.value || "").trim(),
+          locality: String(localityInput?.value || "").trim(),
+          approximateAddress: readApproximateAddressValue(),
+          statusMessage: "Ставим точку приблизительно…",
+          busyLabel: "Ставим…",
+          actionButton: placeApproximateButton,
+        });
+      } catch (_error) {
+        // The picker status displays the actionable validation message.
+      }
+    });
 
     const initialLatitude = parseCoordinate(picker.dataset.latitude || latitudeInput.value);
     const initialLongitude = parseCoordinate(picker.dataset.longitude || longitudeInput.value);
     if (initialLatitude !== null && initialLongitude !== null) {
-      setCoordinate(initialLatitude, initialLongitude, true);
+      setCoordinate(initialLatitude, initialLongitude, true, String(coordinateMethodInput?.value || "unknown"));
     } else {
       fitRegion();
     }

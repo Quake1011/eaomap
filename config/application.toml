@@ -17,18 +17,21 @@ enabled = true
 host = "127.0.0.1"
 port = 8000
 public_url = "http://127.0.0.1:8000"
+threads = 24
 
 [services.backend]
 enabled = true
 host = "127.0.0.1"
 port = 8001
 public_url = "http://127.0.0.1:8001"
+threads = 24
 
 [services.db]
 enabled = true
 host = "127.0.0.1"
 port = 8002
 public_url = "http://127.0.0.1:8002"
+threads = 8
 
 [features]
 admin = true
@@ -53,8 +56,11 @@ demo_object_target = 540
 categories = [
   "Образование",
   "Здравоохранение",
+  "Дороги",
   "ЖКХ",
   "Культура",
+  "Спорт",
+  "Общественные пространства",
 ]
 statuses = [
   "В работе",
