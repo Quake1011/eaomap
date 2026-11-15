@@ -363,6 +363,7 @@ function AdminApp() {
 
   useEffect(() => {
     document.title = "Администрирование · Карта развития ЕАО";
+    document.documentElement.classList.add("admin-document");
     document.body.classList.add("admin-view");
     apiRequest<{ admin: AdminUser | null }>("/api/admin/session")
       .then((result) => {
@@ -374,7 +375,10 @@ function AdminApp() {
         if ((error as Error & { status?: number }).status !== 401) setPageError(readableError(error));
       })
       .finally(() => setSessionReady(true));
-    return () => document.body.classList.remove("admin-view");
+    return () => {
+      document.documentElement.classList.remove("admin-document");
+      document.body.classList.remove("admin-view");
+    };
   }, []);
 
   useEffect(() => {
@@ -1246,7 +1250,7 @@ function AdminApp() {
         <button className="admin-secondary-button" type="button" onClick={() => { setAuditFilters({ q: "", username: "", action: "", entity_type: "", district: "", category: "", status: "", since: "", until: "" }); setAuditPage(1); }}><Funnel size={15} /> Сбросить</button>
       </section>
       <section className="admin-card admin-table-card"><div className="admin-table-heading"><div><strong>{auditPagination?.total_items ?? 0}</strong><span> событий</span></div><span>Страница {auditPagination?.page || 1} из {auditPagination?.total_pages || 1}</span></div>
-        <div className="admin-table-scroll"><table className="admin-table admin-audit-table"><thead><tr><th>Время</th><th>Пользователь</th><th>Действие</th><th>Объект / запись</th><th>Район</th><th>Детали</th></tr></thead><tbody>{auditRows.map((row) => <tr key={row.id}><td>{formatDate(row.created_at)}</td><td>{row.username}</td><td><span className="admin-audit-action">{actionTitle(row.action)}</span></td><td><strong>{row.entity_label || row.entity_type}</strong>{row.category && <small>{row.category}</small>}</td><td>{row.district || "—"}</td><td><details><summary>Открыть</summary><pre>{JSON.stringify(row.details, null, 2)}</pre></details></td></tr>)}{auditRows.length === 0 && <tr><td colSpan={6}><div className="admin-empty"><ClockCounterClockwise size={22} /><strong>Событий нет</strong><span>Измените параметры поиска.</span></div></td></tr>}</tbody></table></div>
+        <div className="admin-table-scroll admin-audit-scroll"><table className="admin-table admin-audit-table"><thead><tr><th>Время</th><th>Пользователь</th><th>Действие</th><th>Объект / запись</th><th>Район</th><th>Детали</th></tr></thead><tbody>{auditRows.map((row) => <tr key={row.id}><td data-label="Время">{formatDate(row.created_at)}</td><td data-label="Пользователь">{row.username}</td><td data-label="Действие"><span className="admin-audit-action">{actionTitle(row.action)}</span></td><td data-label="Объект / запись"><strong>{row.entity_label || row.entity_type}</strong>{row.category && <small>{row.category}</small>}</td><td data-label="Район">{row.district || "—"}</td><td data-label="Детали"><details><summary>Открыть детали</summary><pre>{JSON.stringify(row.details, null, 2)}</pre></details></td></tr>)}{auditRows.length === 0 && <tr><td data-label="" colSpan={6}><div className="admin-empty"><ClockCounterClockwise size={22} /><strong>Событий нет</strong><span>Измените параметры поиска.</span></div></td></tr>}</tbody></table></div>
         <div className="admin-pagination"><button className="admin-secondary-button" type="button" disabled={!auditPagination || auditPagination.page <= 1} onClick={() => setAuditPage((page) => Math.max(1, page - 1))}><ArrowLeft size={15} /> Назад</button><span>{auditPagination?.page || 1} / {auditPagination?.total_pages || 1}</span><button className="admin-secondary-button" type="button" disabled={!auditPagination || auditPagination.page >= auditPagination.total_pages} onClick={() => setAuditPage((page) => page + 1)}>Дальше <ArrowRight size={15} /></button></div>
       </section>
     </div>

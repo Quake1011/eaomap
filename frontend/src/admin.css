@@ -429,3 +429,71 @@
 .admin-photo-slot input, .admin-photo-slot select { min-height: 38px; font-size: 12px; }
 .admin-photo-slot input[type="file"] { min-height: 40px; }
 .admin-photo-clear { min-height: 32px; padding: 0 8px; }
+
+/* Admin pages scroll as documents; the public map keeps its locked canvas layout. */
+html.admin-document { height: auto; min-height: 100dvh; overflow-x: hidden; overflow-y: auto; }
+html.admin-document body.admin-view { height: auto; min-height: 100dvh; overflow: visible; }
+html.admin-document body.admin-view #root { height: auto; min-height: 100dvh; }
+.admin-shell { width: 100%; min-height: 100dvh; }
+
+@media (min-width: 1600px) {
+  .admin-shell { grid-template-columns: 248px minmax(0,1fr); }
+  .admin-topbar { padding-inline: 40px; }
+  .admin-page-content { width: min(100%,1680px); padding: 32px 40px 48px; }
+  .admin-metric-grid { gap: 16px; }
+}
+
+@media (min-width: 2560px) {
+  .admin-shell { grid-template-columns: 280px minmax(0,1fr); }
+  .admin-sidebar { padding: 28px 18px 20px; }
+  .admin-sidebar > .admin-brand { margin-bottom: 48px; }
+  .admin-sidebar nav { gap: 8px; }
+  .admin-sidebar nav button { min-height: 44px; font-size: 12px; }
+  .admin-topbar { min-height: 68px; padding-inline: 48px; }
+  .admin-page-content { width: min(100%,1920px); padding: 40px 48px 64px; }
+  .admin-page-heading h1 { font-size: 30px; line-height: 36px; }
+}
+
+@media (max-width: 800px) {
+  .admin-topbar { padding-left: max(15px, env(safe-area-inset-left)); padding-right: max(15px, env(safe-area-inset-right)); }
+  .admin-page-content { padding-bottom: max(28px, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 520px) {
+  .admin-topbar { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
+  .admin-page-content { padding-bottom: max(22px, env(safe-area-inset-bottom)); }
+  .admin-table-heading { align-items: flex-start; flex-direction: column; justify-content: center; gap: 3px; padding-block: 9px; }
+  .admin-pagination { gap: 8px; padding-inline: 8px; }
+  .admin-pagination .admin-secondary-button { padding-inline: 8px; }
+}
+
+@media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
+  .admin-audit-scroll { overflow: visible; }
+  .admin-table-card .admin-audit-table { display: block; width: 100%; min-width: 0 !important; }
+  .admin-audit-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); clip-path: inset(50%); white-space: nowrap; }
+  .admin-audit-table tbody { display: grid; gap: 8px; padding: 8px; }
+  .admin-audit-table tbody tr { display: grid; gap: 0; padding: 8px 11px; border: 1px solid #edf1f0; border-radius: 6px; background: #fff; }
+  .admin-audit-table td { display: grid; min-width: 0; max-width: none; height: auto; grid-template-columns: minmax(78px,.38fr) minmax(0,1fr); align-items: start; gap: 10px; padding: 6px 0; border: 0; overflow-wrap: anywhere; }
+  .admin-audit-table td:not([data-label=""])::before { color: #8a9692; content: attr(data-label); font-size: 11px; font-weight: 600; }
+  .admin-audit-table td:first-child { min-width: 0; white-space: normal; }
+  .admin-audit-table td[colspan] { display: block; }
+  .admin-audit-table td[colspan]::before { content: none; }
+  .admin-audit-table details { min-width: 0; }
+  .admin-audit-table summary { display: inline-flex; min-height: 32px; align-items: center; padding: 4px 8px; border: 1px solid #dfe7e5; border-radius: 5px; }
+  .admin-audit-table pre { position: static; right: auto; width: 100%; max-width: 100%; max-height: 180px; margin: 8px 0 0; overflow: auto; font-size: 11px; overflow-wrap: anywhere; }
+  .admin-audit-action { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+}
+
+@media (max-height: 560px) and (orientation: landscape) and (min-width: 761px) {
+  .admin-shell { grid-template-columns: 190px minmax(0,1fr); }
+  .admin-sidebar { height: 100dvh; overflow-y: auto; padding: 12px 10px; overscroll-behavior: contain; }
+  .admin-sidebar > .admin-brand { margin: 0 4px 16px; }
+  .admin-sidebar nav { gap: 2px; }
+  .admin-sidebar nav button { min-height: 34px; padding-inline: 8px; font-size: 10px; }
+  .admin-sidebar-bottom { gap: 8px; margin-top: 16px; }
+  .admin-topbar { min-height: 44px; }
+  .admin-page-content { padding: 14px 18px 24px; }
+  .admin-page-heading { min-height: 0; }
+  .admin-audit-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .admin-audit-filters > .admin-search { grid-column: 1 / -1; }
+}

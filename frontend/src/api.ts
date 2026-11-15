@@ -10,7 +10,18 @@ export type MapObject = {
   stage?: string;
   approximate_address?: string;
   description_preview?: string;
+  search_text?: string;
   description?: string;
+  responsible?: string;
+  customer?: string;
+  supervisor?: string;
+  contractor?: string;
+  risk?: string;
+  tags?: string[];
+  photos_count?: number;
+  updated_at?: string;
+  start_date?: string;
+  deadline?: string;
   latitude: number | null;
   longitude: number | null;
   coordinate_method?: "unknown" | "address_geocode" | "official_registry" | "manual_checked" | "approximate" | "demo";

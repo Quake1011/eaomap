@@ -1031,16 +1031,53 @@ def list_public_object_summaries() -> list[dict[str, object]]:
                 stage,
                 description,
                 approximate_address,
+                responsible,
+                customer,
+                supervisor,
+                contractor,
+                budget,
+                risk,
+                tags_json,
+                source_name,
+                source_url,
+                source_date,
+                registry_id,
+                progress,
+                updated_at,
+                start_date,
+                deadline,
+                photos_json,
                 latitude,
                 longitude,
-                coordinate_method
+                coordinate_method,
+                verification_status
             FROM objects
             {demo_filter}
             ORDER BY name COLLATE NOCASE ASC
             """
         ).fetchall()
-    return [
-        {
+    summaries: list[dict[str, object]] = []
+    for row in rows:
+        try:
+            parsed_tags = json.loads(row["tags_json"] or "[]")
+        except (TypeError, ValueError):
+            parsed_tags = []
+        tags = [str(tag).strip() for tag in parsed_tags if str(tag).strip()] if isinstance(parsed_tags, list) else []
+        try:
+            parsed_photos = json.loads(row["photos_json"] or "[]")
+        except (TypeError, ValueError):
+            parsed_photos = []
+        photos = [photo for photo in parsed_photos if isinstance(photo, dict)] if isinstance(parsed_photos, list) else []
+        search_values = [
+            row["id"], row["name"], row["category"], row["district"], row["locality"], row["status"],
+            row["year"], row["stage"], row["description"], row["approximate_address"], row["responsible"],
+            row["customer"], row["supervisor"], row["contractor"], row["budget"], row["risk"],
+            row["source_name"], row["source_url"], row["source_date"], row["registry_id"], row["progress"],
+            row["updated_at"], row["start_date"], row["deadline"], row["coordinate_method"],
+            row["verification_status"], *tags,
+            *(value for photo in photos for value in (photo.get("alt"), photo.get("caption"), photo.get("stage"))),
+        ]
+        summaries.append({
             "id": f"db-{row['id']}",
             "db_id": row["id"],
             "name": row["name"],
@@ -1052,12 +1089,29 @@ def list_public_object_summaries() -> list[dict[str, object]]:
             "stage": row["stage"],
             "approximate_address": row["approximate_address"],
             "description_preview": _description_preview_from_text(row["description"]),
+            "search_text": " ".join(str(value).strip() for value in search_values if value is not None and str(value).strip()),
+            "responsible": row["responsible"],
+            "customer": row["customer"],
+            "supervisor": row["supervisor"],
+            "contractor": row["contractor"],
+            "budget": row["budget"],
+            "risk": row["risk"],
+            "tags": tags,
+            "source_name": row["source_name"],
+            "source_url": row["source_url"],
+            "source_date": row["source_date"],
+            "registry_id": row["registry_id"],
+            "progress": int(row["progress"] or 0),
+            "updated_at": row["updated_at"],
+            "start_date": row["start_date"],
+            "deadline": row["deadline"],
+            "photos_count": sum(1 for photo in photos if str(photo.get("src") or "").strip()),
             "latitude": row["latitude"],
             "longitude": row["longitude"],
             "coordinate_method": row["coordinate_method"] if "coordinate_method" in row.keys() else "unknown",
-        }
-        for row in rows
-    ]
+            "verification_status": row["verification_status"] if "verification_status" in row.keys() else "unverified",
+        })
+    return summaries
 
 
 def get_public_object_detail(object_id: int) -> dict[str, object] | None:

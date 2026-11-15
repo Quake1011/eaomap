@@ -40,7 +40,41 @@ import useDialogFocus from "./useDialogFocus";
 const MapCanvas = lazy(() => import("./MapCanvas"));
 
 type LoadState = "loading" | "ready" | "error";
+type VerificationFilter = "" | "verified" | "unverified" | "demo";
+type PhotoFilter = "" | "with" | "without";
+type CoordinateFilter = "" | "checked" | "approximate" | "missing";
+type ProgressFilter = "" | "not_started" | "in_progress" | "complete";
 const numberFormatter = new Intl.NumberFormat("ru-RU");
+const OBJECT_BATCH_SIZE = 40;
+
+function uniqueFacetValues(values: unknown[]): string[] {
+  return [...new Set(values.map((value) => String(value ?? "").trim()).filter(Boolean))]
+    .sort((first, second) => first.localeCompare(second, "ru", { numeric: true, sensitivity: "base" }));
+}
+
+function FacetSelect({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="advanced-filter" htmlFor={id}>
+      <span>{label}</span>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={!options.length}>
+        <option value="">{options.length ? "Любое значение" : "Нет данных"}</option>
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    </label>
+  );
+}
 
 function statusTone(status: string): string {
   return statusGroupFor(status);
@@ -151,6 +185,42 @@ function App() {
   const initialCategory = initialParams.current.get("category") || "";
   const [category, setCategory] = useState(initialCategory);
   const [statusGroup, setStatusGroupFilter] = useState<StatusGroup | "">(initialStatusGroupValue);
+  const [localityFilter, setLocalityFilter] = useState(initialParams.current.get("locality") || "");
+  const [yearFilter, setYearFilter] = useState(initialParams.current.get("year") || "");
+  const [exactStatusFilter, setExactStatusFilter] = useState(initialParams.current.get("exact_status") || "");
+  const [stageFilter, setStageFilter] = useState(initialParams.current.get("stage") || "");
+  const initialProgressFilter = initialParams.current.get("progress") || "";
+  const [progressFilter, setProgressFilter] = useState<ProgressFilter>(
+    ["not_started", "in_progress", "complete"].includes(initialProgressFilter)
+      ? initialProgressFilter as ProgressFilter
+      : "",
+  );
+  const initialVerificationFilter = initialParams.current.get("verification") || "";
+  const [verificationFilter, setVerificationFilter] = useState<VerificationFilter>(
+    ["verified", "unverified", "demo"].includes(initialVerificationFilter)
+      ? initialVerificationFilter as VerificationFilter
+      : "",
+  );
+  const [responsibleFilter, setResponsibleFilter] = useState(initialParams.current.get("responsible") || "");
+  const [supervisorFilter, setSupervisorFilter] = useState(initialParams.current.get("supervisor") || "");
+  const [customerFilter, setCustomerFilter] = useState(initialParams.current.get("customer") || "");
+  const [contractorFilter, setContractorFilter] = useState(initialParams.current.get("contractor") || "");
+  const [sourceFilter, setSourceFilter] = useState(initialParams.current.get("source") || "");
+  const [tagFilter, setTagFilter] = useState(initialParams.current.get("tag") || "");
+  const [initialPhotoFilter] = useState(initialParams.current.get("photos") || "");
+  const [photoFilter, setPhotoFilter] = useState<PhotoFilter>(
+    initialPhotoFilter === "with" || initialPhotoFilter === "without" ? initialPhotoFilter : "",
+  );
+  const [initialCoordinateFilter] = useState(initialParams.current.get("coordinates") || "");
+  const [coordinateFilter, setCoordinateFilter] = useState<CoordinateFilter>(
+    initialCoordinateFilter === "checked" || initialCoordinateFilter === "approximate" || initialCoordinateFilter === "missing"
+      ? initialCoordinateFilter
+      : "",
+  );
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(() => [
+    "locality", "year", "exact_status", "stage", "progress", "verification", "responsible", "supervisor", "customer", "contractor", "source", "tag", "photos", "coordinates",
+  ].some((key) => Boolean(initialParams.current.get(key))));
+  const [visibleObjectLimit, setVisibleObjectLimit] = useState(OBJECT_BATCH_SIZE);
   const [sortDescending, setSortDescending] = useState(false);
   const [selected, setSelected] = useState<MapObject | null>(null);
   const [detail, setDetail] = useState<MapObject | null>(null);
@@ -217,12 +287,63 @@ function App() {
     },
     [categoryCatalog, objects],
   );
+  const localities = useMemo(() => uniqueFacetValues(objects.map((item) => item.locality)), [objects]);
+  const years = useMemo(() => uniqueFacetValues(objects.map((item) => item.year)), [objects]);
+  const exactStatuses = useMemo(() => uniqueFacetValues(objects.map((item) => item.status)), [objects]);
+  const stages = useMemo(() => uniqueFacetValues(objects.map((item) => item.stage)), [objects]);
+  const responsibles = useMemo(() => uniqueFacetValues(objects.map((item) => item.responsible)), [objects]);
+  const supervisors = useMemo(() => uniqueFacetValues(objects.map((item) => item.supervisor)), [objects]);
+  const customers = useMemo(() => uniqueFacetValues(objects.map((item) => item.customer)), [objects]);
+  const contractors = useMemo(() => uniqueFacetValues(objects.map((item) => item.contractor)), [objects]);
+  const sources = useMemo(() => uniqueFacetValues(objects.map((item) => item.source_name)), [objects]);
+  const tags = useMemo(() => uniqueFacetValues(objects.flatMap((item) => item.tags || [])), [objects]);
+  const hasProgressMetadata = useMemo(
+    () => objects.some((item) => item.progress !== null && item.progress !== undefined && Number.isFinite(Number(item.progress))),
+    [objects],
+  );
+  const hasPhotoMetadata = useMemo(
+    () => objects.some((item) => Number.isFinite(item.photos_count) || Array.isArray(item.photos)),
+    [objects],
+  );
   const contextualSearch = useMemo(() => {
     const normalizedQuery = normalizeSearchText(query);
     const scores = new Map<number, number>();
     const matches = objects.filter((item) => {
       if (district && item.district !== district) return false;
+      if (localityFilter && item.locality !== localityFilter) return false;
+      if (yearFilter && String(item.year ?? "") !== yearFilter) return false;
+      if (exactStatusFilter && item.status !== exactStatusFilter) return false;
+      if (stageFilter && item.stage !== stageFilter) return false;
+      const rawProgress = item.progress;
+      const progress = rawProgress === null || rawProgress === undefined || !Number.isFinite(Number(rawProgress))
+        ? null
+        : Math.max(0, Math.min(100, Number(rawProgress)));
+      if (progressFilter && progress === null) return false;
+      if (progressFilter === "not_started" && progress !== null && progress !== 0) return false;
+      if (progressFilter === "in_progress" && (progress === null || progress <= 0 || progress >= 100)) return false;
+      if (progressFilter === "complete" && (progress === null || progress < 100)) return false;
+      const verificationStatus = item.verification_status || (item.coordinate_method === "demo" ? "demo" : "unverified");
+      if (verificationFilter && verificationStatus !== verificationFilter) return false;
+      if (responsibleFilter && item.responsible !== responsibleFilter) return false;
+      if (supervisorFilter && item.supervisor !== supervisorFilter) return false;
+      if (customerFilter && item.customer !== customerFilter) return false;
+      if (contractorFilter && item.contractor !== contractorFilter) return false;
+      if (sourceFilter && item.source_name !== sourceFilter) return false;
+      if (tagFilter && !item.tags?.includes(tagFilter)) return false;
+      const photoCount = item.photos_count !== undefined
+        ? Number(item.photos_count)
+        : Array.isArray(item.photos)
+          ? item.photos.filter((photo) => Boolean(photo.src)).length
+          : null;
+      if (photoFilter && photoCount === null) return false;
+      if (photoFilter === "with" && photoCount !== null && photoCount === 0) return false;
+      if (photoFilter === "without" && photoCount !== null && photoCount > 0) return false;
+      const hasCoordinates = hasUsableMapPosition(item);
+      if (coordinateFilter === "checked" && (!hasCoordinates || !["address_geocode", "official_registry", "manual_checked"].includes(item.coordinate_method || ""))) return false;
+      if (coordinateFilter === "approximate" && item.coordinate_method !== "approximate") return false;
+      if (coordinateFilter === "missing" && hasCoordinates) return false;
       const result = getSearchMatchInfo(normalizedQuery, [
+        item.search_text,
         item.name,
         item.district,
         item.locality,
@@ -232,12 +353,26 @@ function App() {
         item.year,
         item.stage,
         item.description_preview,
+        item.responsible,
+        item.customer,
+        item.supervisor,
+        item.contractor,
+        item.budget,
+        item.risk,
+        item.source_name,
+        item.source_url,
+        item.source_date,
+        item.registry_id,
+        item.tags?.join(" "),
       ]);
       if (result.matched) scores.set(item.db_id, result.score);
       return result.matched;
     });
     return { objects: matches, scores };
-  }, [objects, query, district]);
+  }, [
+    objects, query, district, localityFilter, yearFilter, exactStatusFilter, stageFilter, verificationFilter,
+    progressFilter, responsibleFilter, supervisorFilter, customerFilter, contractorFilter, sourceFilter, tagFilter, photoFilter, coordinateFilter,
+  ]);
   const contextualObjects = contextualSearch.objects;
   const mapFacetObjects = useMemo(() => {
     const seen = new Set<number>();
@@ -280,6 +415,7 @@ function App() {
       })
       .map(({ item }) => item);
   }, [contextualObjects, contextualSearch, query, category, statusGroup, sortDescending]);
+  const visibleObjects = filteredObjects.slice(0, visibleObjectLimit);
   const mappedObjectCount = new Set(filteredObjects.filter(hasUsableMapPosition).map((item) => item.db_id)).size;
   const unplacedCount = objects.filter((item) => !hasUsableMapPosition(item)).length;
   const photos = detail?.photos?.filter((photo) => Boolean(photo.src)) || [];
@@ -318,6 +454,12 @@ function App() {
       .then((result) => {
         if (detailRequestRef.current === requestId) {
           setDetail(result);
+          setSelected((current) => current?.db_id === result.db_id
+            ? { ...current, verification_status: result.verification_status, coordinate_method: result.coordinate_method }
+            : current);
+          setObjects((current) => current.map((object) => object.db_id === result.db_id
+            ? { ...object, verification_status: result.verification_status, coordinate_method: result.coordinate_method }
+            : object));
         }
       })
       .catch((error: unknown) => {
@@ -373,8 +515,36 @@ function App() {
     setDistrict("");
     setCategory("");
     setStatusGroupFilter("");
+    setLocalityFilter("");
+    setYearFilter("");
+    setExactStatusFilter("");
+    setStageFilter("");
+    setProgressFilter("");
+    setVerificationFilter("");
+    setResponsibleFilter("");
+    setSupervisorFilter("");
+    setCustomerFilter("");
+    setContractorFilter("");
+    setSourceFilter("");
+    setTagFilter("");
+    setPhotoFilter("");
+    setCoordinateFilter("");
+    setAdvancedFiltersOpen(false);
+    setVisibleObjectLimit(OBJECT_BATCH_SIZE);
   };
-  const hasFilters = Boolean(query || district || category || statusGroup);
+  const advancedFilterCount = [
+    localityFilter, yearFilter, exactStatusFilter, stageFilter, progressFilter, verificationFilter, responsibleFilter, supervisorFilter,
+    customerFilter, contractorFilter, sourceFilter, tagFilter, photoFilter, coordinateFilter,
+  ].filter(Boolean).length;
+  const hasFilters = Boolean(query || district || category || statusGroup || advancedFilterCount);
+
+  useEffect(() => {
+    setVisibleObjectLimit(OBJECT_BATCH_SIZE);
+  }, [
+    query, district, category, statusGroup, localityFilter, yearFilter, exactStatusFilter, stageFilter,
+    progressFilter, verificationFilter, responsibleFilter, supervisorFilter, customerFilter, contractorFilter, sourceFilter, tagFilter,
+    photoFilter, coordinateFilter,
+  ]);
 
   useEffect(() => {
     if (loadState !== "ready" || !initialObjectParam.current || selected) return;
@@ -398,6 +568,20 @@ function App() {
       district,
       category,
       status_group: statusGroup,
+      locality: localityFilter,
+      year: yearFilter,
+      exact_status: exactStatusFilter,
+      stage: stageFilter,
+      progress: progressFilter,
+      verification: verificationFilter,
+      responsible: responsibleFilter,
+      supervisor: supervisorFilter,
+      customer: customerFilter,
+      contractor: contractorFilter,
+      source: sourceFilter,
+      tag: tagFilter,
+      photos: photoFilter,
+      coordinates: coordinateFilter,
       object: selected ? `db-${selected.db_id}` : "",
     };
     for (const [key, value] of Object.entries(values)) {
@@ -406,7 +590,11 @@ function App() {
     }
     url.searchParams.delete("status");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-  }, [loadState, query, district, category, statusGroup, selected]);
+  }, [
+    loadState, query, district, category, statusGroup, localityFilter, yearFilter, exactStatusFilter, stageFilter,
+    progressFilter, verificationFilter, responsibleFilter, supervisorFilter, customerFilter, contractorFilter, sourceFilter, tagFilter,
+    photoFilter, coordinateFilter, selected,
+  ]);
 
   useEffect(() => {
     if (!galleryOpen) return;
@@ -445,8 +633,8 @@ function App() {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Найти объект, район или населённый пункт"
-            aria-label="Поиск объектов"
+            placeholder="Поиск по данным карточки"
+            aria-label="Поиск по названию, адресу, описанию, источнику, ответственным и реквизитам"
           />
           <kbd>Ctrl K</kbd>
         </label>
@@ -554,7 +742,71 @@ function App() {
               <CaretDown size={14} aria-hidden="true" />
             </label>
           </div>
-          <small className="map-facet-help">Одна кластерная карта для всех фильтров. При увеличении масштаба кластеры плавно раскрываются; выберите статус, категорию или район, чтобы сузить список и точки.</small>
+          <div className="map-facet-advanced-toggle-row">
+            <button
+              className="advanced-filter-toggle"
+              type="button"
+              aria-expanded={advancedFiltersOpen}
+              aria-controls="map-advanced-filters"
+              onClick={() => setAdvancedFiltersOpen((open) => !open)}
+            >
+              <Funnel size={15} />
+              <span>Расширенные фильтры</span>
+              {advancedFilterCount > 0 && <b>{advancedFilterCount}</b>}
+              <CaretDown className={advancedFiltersOpen ? "is-open" : ""} size={15} />
+            </button>
+            <span className="advanced-filter-result">{numberFormatter.format(filteredObjects.length)} результатов</span>
+          </div>
+          {advancedFiltersOpen && (
+            <div className="advanced-filter-grid" id="map-advanced-filters" aria-label="Дополнительные критерии поиска">
+              <FacetSelect id="filter-locality" label="Населённый пункт" value={localityFilter} options={localities} onChange={setLocalityFilter} />
+              <FacetSelect id="filter-year" label="Год" value={yearFilter} options={years} onChange={setYearFilter} />
+              <FacetSelect id="filter-exact-status" label="Точный статус проекта" value={exactStatusFilter} options={exactStatuses} onChange={setExactStatusFilter} />
+              <FacetSelect id="filter-stage" label="Этап работ" value={stageFilter} options={stages} onChange={setStageFilter} />
+              <label className="advanced-filter" htmlFor="filter-progress">
+                <span>Готовность проекта</span>
+                <select id="filter-progress" value={progressFilter} onChange={(event) => setProgressFilter(event.target.value as ProgressFilter)} disabled={!hasProgressMetadata}>
+                  <option value="">{hasProgressMetadata ? "Любой уровень" : "Нет данных"}</option>
+                  <option value="not_started">Не начат · 0%</option>
+                  <option value="in_progress">В работе · 1–99%</option>
+                  <option value="complete">Выполнен · 100%</option>
+                </select>
+              </label>
+              <label className="advanced-filter" htmlFor="filter-verification">
+                <span>Проверка источника</span>
+                <select id="filter-verification" value={verificationFilter} onChange={(event) => setVerificationFilter(event.target.value as VerificationFilter)}>
+                  <option value="">Любой статус</option>
+                  <option value="verified">Источник проверен</option>
+                  <option value="unverified">Не проверен</option>
+                  <option value="demo">Демо-запись</option>
+                </select>
+              </label>
+              <FacetSelect id="filter-responsible" label="Ответственный" value={responsibleFilter} options={responsibles} onChange={setResponsibleFilter} />
+              <FacetSelect id="filter-supervisor" label="Куратор" value={supervisorFilter} options={supervisors} onChange={setSupervisorFilter} />
+              <FacetSelect id="filter-customer" label="Заказчик" value={customerFilter} options={customers} onChange={setCustomerFilter} />
+              <FacetSelect id="filter-contractor" label="Исполнитель" value={contractorFilter} options={contractors} onChange={setContractorFilter} />
+              <FacetSelect id="filter-source" label="Источник данных" value={sourceFilter} options={sources} onChange={setSourceFilter} />
+              <FacetSelect id="filter-tag" label="Тег" value={tagFilter} options={tags} onChange={setTagFilter} />
+              <label className="advanced-filter" htmlFor="filter-photos">
+                <span>Фотографии</span>
+                <select id="filter-photos" value={photoFilter} onChange={(event) => setPhotoFilter(event.target.value as PhotoFilter)} disabled={!hasPhotoMetadata}>
+                  <option value="">{hasPhotoMetadata ? "С фото и без фото" : "Нет данных"}</option>
+                  <option value="with">Есть фото</option>
+                  <option value="without">Нет фото</option>
+                </select>
+              </label>
+              <label className="advanced-filter" htmlFor="filter-coordinates">
+                <span>Точность координат</span>
+                <select id="filter-coordinates" value={coordinateFilter} onChange={(event) => setCoordinateFilter(event.target.value as CoordinateFilter)}>
+                  <option value="">Любая</option>
+                  <option value="checked">Проверены</option>
+                  <option value="approximate">Приблизительные</option>
+                  <option value="missing">Без точки на карте</option>
+                </select>
+              </label>
+            </div>
+          )}
+          <small className="map-facet-help">Поиск охватывает название, описание, адрес, источник, ответственных и реквизиты. Фильтры применяются к карте и списку одновременно.</small>
         </section>
 
         <div className="list-toolbar">
@@ -597,7 +849,7 @@ function App() {
               {hasFilters && <button className="text-button" type="button" onClick={clearFilters}>Очистить фильтры</button>}
             </div>
           )}
-          {loadState === "ready" && filteredObjects.map((item) => (
+          {loadState === "ready" && visibleObjects.map((item) => (
             <button
               type="button"
               className={"object-row" + (selected?.db_id === item.db_id ? " is-active" : "")}
@@ -613,6 +865,15 @@ function App() {
               {selected?.db_id === item.db_id && <Check className="row-check" size={16} weight="bold" />}
             </button>
           ))}
+          {loadState === "ready" && visibleObjects.length < filteredObjects.length && (
+            <div className="list-load-more">
+              <span>Показано {numberFormatter.format(visibleObjects.length)} из {numberFormatter.format(filteredObjects.length)}</span>
+              <button type="button" onClick={() => setVisibleObjectLimit((limit) => Math.min(limit + OBJECT_BATCH_SIZE, filteredObjects.length))}>
+                Показать ещё {Math.min(OBJECT_BATCH_SIZE, filteredObjects.length - visibleObjects.length)}
+                <CaretDown size={15} />
+              </button>
+            </div>
+          )}
         </div>
         <div className="panel-foot"><span>ЕАО</span><span className="foot-dot" />Обновление данных</div>
       </aside>
