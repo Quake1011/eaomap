@@ -22,6 +22,8 @@ ALLOWED_CALLS: dict[str, Callable[..., Any]] = {
     "delete_object": database.delete_object,
     "fetch_objects_for_map": database.fetch_objects_for_map,
     "get_admin": database.get_admin,
+    "revoke_admin_session": database.revoke_admin_session,
+    "revoke_account_sessions": database.revoke_account_sessions,
     "get_monitoring_snapshot": database.get_monitoring_snapshot,
     "get_object": database.get_object,
     "get_object_stats": database.get_object_stats,

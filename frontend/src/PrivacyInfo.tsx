@@ -1,3 +1,4 @@
+import { ThemeSelect } from "./SiteTheme";
 import { ArrowLeft, Cookie, Flag, Lightbulb, ThumbsUp, Users } from "@phosphor-icons/react";
 import VisitorConsent from "./VisitorConsent";
 
@@ -11,9 +12,9 @@ function PrivacyInfo() {
     <main className="privacy-info-page h-dvh overflow-y-auto bg-canvas px-4 py-8 text-ink sm:py-12">
       <div className="mx-auto grid max-w-3xl gap-6">
         <header className="grid gap-4">
-          <a className="inline-flex w-fit items-center gap-2 text-sm font-semibold text-brand hover:underline" href="/">
+          <div className="site-tools"><a className="inline-flex w-fit items-center gap-2 text-sm font-semibold text-brand hover:underline" href="/">
             <ArrowLeft size={16} /> К карте
-          </a>
+          </a><ThemeSelect/></div>
           <div className="grid gap-3">
             <span className="text-xs font-semibold uppercase tracking-wide text-brand">Карта проектов ЕАО</span>
             <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Как используются данные</h1>

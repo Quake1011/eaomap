@@ -30,6 +30,7 @@ REQUEST_HEADER_ALLOWLIST = {
     "range",
     "referer",
     "user-agent",
+    "x-csrf-token",
 }
 RESPONSE_HEADER_BLOCKLIST = {
     "connection",

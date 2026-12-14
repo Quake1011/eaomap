@@ -11,6 +11,9 @@ import NotFoundPage from "./NotFoundPage";
 import "./atlas.css";
 import "./mapInteraction.css";
 import "./mapAppearance.css";
+import { BrandLoader } from "./BrandLoader";
+import "./workspace.css";
+import "./theme.css";
 
 const AdminApp = lazy(() => import("./AdminApp"));
 const pathname = window.location.pathname;
@@ -82,7 +85,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <>
       {isAdmin
-      ? <Suspense fallback={<div className="admin-loading"><span /><span /><span />Загрузка панели</div>}><AdminApp /></Suspense>
+      ? <Suspense fallback={<BrandLoader full label="Загрузка панели" />}><AdminApp /></Suspense>
       : isPrivacyInfo
         ? <PrivacyInfo />
         : isPublicResults

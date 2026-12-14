@@ -296,28 +296,11 @@ body:has(.nav-popover:not([hidden]) .visitor-consent, .visitor-consent-inline) .
 .photo-comparison-control { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 9px; color: #63736e; font-size: 9px; }
 .photo-comparison-control input { width: 100%; margin: 0; accent-color: #167b62; cursor: ew-resize; }
 .photo-comparison-control input:focus-visible { outline: 2px solid #167b62; outline-offset: 3px; }
-.photo-lightbox { position: fixed; z-index: 60; inset: 0; display: grid; place-items: center; padding: 24px; }
-.photo-lightbox-backdrop { position: absolute; inset: 0; border: 0; background: rgba(15,27,25,.82); cursor: default; }
-.photo-lightbox-window { position: relative; z-index: 1; display: grid; width: min(900px,100%); max-height: min(90dvh,780px); gap: 12px; padding: 14px; border: 1px solid rgba(255,255,255,.15); border-radius: 10px; color: #e9efed; background: #182421; box-shadow: 0 24px 80px rgba(0,0,0,.3); }
-.photo-lightbox-toolbar { display: flex; align-items: center; justify-content: space-between; color: #c3d1cc; font-size: 11px; }
-.photo-lightbox-toolbar .icon-button { color: #e4eeea; }
-.photo-lightbox-stage { display: grid; min-height: 220px; grid-template-columns: 40px minmax(0,1fr) 40px; align-items: center; gap: 8px; }
-.photo-lightbox-stage > button { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid rgba(255,255,255,.16); border-radius: 50%; color: #e6efec; background: rgba(255,255,255,.08); cursor: pointer; }
-.photo-lightbox-stage > button:disabled { cursor: default; opacity: .35; }
-.photo-lightbox-stage img, .photo-lightbox-stage video { display: block; max-width: 100%; max-height: min(68dvh,610px); justify-self: center; object-fit: contain; }
-.photo-lightbox-caption { display: grid; gap: 3px; padding: 3px 48px 2px; text-align: center; }
-.photo-lightbox-caption strong { color: #f3f7f5; font-size: 12px; font-weight: 600; }
-.photo-lightbox-caption span { color: #a8b8b2; font-size: 10px; }
 
 @media (max-width: 760px) {
   .layers-menu { right: 44px; width: min(276px,calc(100vw - 64px)); }
   .detail-panel { max-height: 44dvh; }
   .photo-gallery-cover { height: 112px; }
-  .photo-lightbox { padding: 10px; }
-  .photo-lightbox-window { padding: 10px; }
-  .photo-lightbox-stage { min-height: 180px; grid-template-columns: 34px minmax(0,1fr) 34px; gap: 4px; }
-  .photo-lightbox-stage > button { width: 32px; height: 32px; }
-  .photo-lightbox-caption { padding-inline: 38px; }
 }
 
 /* Keep map labels compact while making supporting information readable. */
@@ -328,8 +311,7 @@ body:has(.nav-popover:not([hidden]) .visitor-consent, .visitor-consent-inline) .
 .detail-actions > small, .photo-gallery-cover > span:not(.photo-stage-label),
 .photo-gallery-meta strong, .photo-gallery-meta small, .photo-stage-label,
 .photo-comparison-heading strong, .photo-comparison-heading span,
-.photo-comparison-label, .photo-comparison-control, .photo-lightbox-toolbar,
-.photo-lightbox-caption span { font-size: 12px; }
+.photo-comparison-label, .photo-comparison-control { font-size: 12px; }
 
 .map-facet-label { font-size: 12px; line-height: 18px; }
 .filter-select > span { font-size: 12px; line-height: 18px; }

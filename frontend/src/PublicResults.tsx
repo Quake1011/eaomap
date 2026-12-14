@@ -1,3 +1,4 @@
+import { ThemeSelect } from "./SiteTheme";
 import { AtlasMark } from "./AtlasMark";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight } from "@phosphor-icons/react";
@@ -87,6 +88,7 @@ function PublicResults() {
           <AtlasMark/>
           <strong>Карта проектов ЕАО</strong>
         </a>
+        <ThemeSelect/>
         <a className="public-results-back" href="/"><ArrowLeft size={16} /> На карту</a>
       </header>
 

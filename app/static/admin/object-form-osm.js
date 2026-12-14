@@ -430,6 +430,7 @@ async function requestApproximatePoint(payload) {
   const response = await fetch("/api/admin/object-location/approximate", {
     method: "POST",
     headers: {
+      "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content,
       Accept: "application/json",
       "Content-Type": "application/json",
     },
@@ -460,6 +461,7 @@ async function requestOsmAddressSearch(payload) {
   const response = await fetch("/api/admin/object-location/search", {
     method: "POST",
     headers: {
+      "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content,
       Accept: "application/json",
       "Content-Type": "application/json",
     },

@@ -20,6 +20,7 @@
   </section>
 
   <form id="object-editor-form" class="editor-grid" method="post" action="{{ form_action }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
     <section class="panel form-section">
       <h2 class="section-title">Основные данные</h2>
       <div class="field-grid two-columns">
@@ -233,6 +234,7 @@
     </section>
   </form>
   <form id="category-create-form" method="post" action="{{ url_for('admin_category_create') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
     <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
   </form>
 
@@ -247,6 +249,7 @@
         data-entity-name="{{ object_data.name }}"
         data-confirm-word="{{ delete_confirm_word }}"
       >
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
         <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
         <button class="button button-danger" type="submit">Удалить объект</button>
       </form>

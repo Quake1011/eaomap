@@ -1,3 +1,5 @@
+import MediaViewer from "./MediaViewer";
+import { BrandLoader } from "./BrandLoader";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   ArrowSquareOut, ChartBar, Question,
@@ -18,7 +20,8 @@ import {
 import MapGuide from "./MapGuide";
 import { CategoryBar, CategoryBadge, StatusIcon } from "./projectSymbols";
 import { AtlasMark } from "./AtlasMark";
-import { LayerPanel, ThemePicker, useMapSettings } from "./MapSettings";
+import { ThemePicker, useDarkTheme } from "./SiteTheme";
+import { LayerPanel, useMapSettings } from "./MapSettings";
 import { STATUS_GROUPS, normalizeCategoryLabel, statusGroupFor, uniqueCategoryLabels, type StatusGroup } from "./mapPresentation";
 import {
   fetchMapBundle,
@@ -247,7 +250,8 @@ function App() {
     mobile.addEventListener("change", onLayoutChange);
     return () => mobile.removeEventListener("change", onLayoutChange);
   }, [filtersOpen]);
-  const { settings: mapLayers, setSettings: setMapLayers, dark } = useMapSettings();
+  const { settings: mapLayers, setSettings: setMapLayers } = useMapSettings();
+  const dark = useDarkTheme();
   const [layerMenuOpen, setLayerMenuOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -435,7 +439,6 @@ function App() {
   const currentPhotoTitle = photos[galleryIndex]?.caption || detail?.locality || selected?.locality || selected?.name || "Материал объекта";
   const closeParticipation = useCallback(() => setParticipationTab(null), []);
   const closeGallery = useCallback(() => setGalleryOpen(false), []);
-  const galleryDialogRef = useDialogFocus<HTMLDivElement>(galleryOpen, closeGallery);
   const noteTileError = useCallback(() => setBasemapHasErrors(true), []);
   const skipToCatalog = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -621,15 +624,7 @@ function App() {
     photoFilter, coordinateFilter, selected,
   ]);
 
-  useEffect(() => {
-    if (!galleryOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "ArrowLeft") setGalleryIndex((index) => Math.max(0, index - 1));
-      if (event.key === "ArrowRight") setGalleryIndex((index) => Math.min(photos.length - 1, index + 1));
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [galleryOpen, photos.length]);
+
 
   const reviewProject = guideOpen && [selected, ...filteredObjects].find(item =>
     item && (item.verification_status === "demo" || item.verification_status === "verified"));
@@ -645,10 +640,10 @@ function App() {
   );
 
   return (
-    <main data-theme={dark ? "dark" : "light"} data-base={mapLayers.base}
+    <main data-base={mapLayers.base}
       className={`map-workspace atlas${panelOpen ? " catalog-open" : ""}${selected ? " showing-project" : ""}`}>
       <a className="skip-link" href="#object-catalog" onClick={skipToCatalog}>Перейти к списку объектов</a>
-      <Suspense fallback={<div className="map-target map-pending" aria-label="Загружаем карту" />}>
+      <Suspense fallback={<div className="map-target map-pending"><BrandLoader label="Загружаем карту"/></div>}>
         <MapCanvas
           objects={filteredObjects}
           selectedId={selected?.db_id ?? null}
@@ -666,6 +661,7 @@ function App() {
         />
       </Suspense>
 
+      {loadState === "loading" && <div className="map-busy"><BrandLoader label="Загружаем проекты"/></div>}
       <header className="atlas-header">
         <a className="atlas-brand" href="/">
           <AtlasMark/>
@@ -681,7 +677,7 @@ function App() {
           <div className="nav-more">
             <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)} aria-label="Меню"><List size={23}/></button>
             <div className="nav-popover" hidden={!menuOpen}>
-              <ThemePicker settings={mapLayers} change={setMapLayers}/>
+              <ThemePicker/>
               <a className="mobile-results" href="/results">Результаты проектов</a>
               <a href="https://proekty.er.ru/regions/evreiskaya-avtonomnaya-oblast" target="_blank" rel="noreferrer">Партпроекты в регионе <ArrowSquareOut size={16}/></a>
               <a href="https://np.er.ru/" target="_blank" rel="noreferrer">Народная программа <ArrowSquareOut size={16}/></a>
@@ -973,7 +969,7 @@ function App() {
               <div className={`detail-coordinate-note is-${detail?.coordinate_method || selected.coordinate_method || "unknown"}`}>{coordinateMethodLabel(detail?.coordinate_method || selected.coordinate_method)}</div>
             )}
           </div>
-          {detailLoading && <div className="detail-loading"><span />Загружаем сведения</div>}
+          {detailLoading && <BrandLoader label="Загружаем карточку"/>}
           {detailError && <p className="inline-error">{detailError}</p>}
           {!detailLoading && !detailError && detail && <ObjectDiscussion key={detail.db_id} project={detail} />}
           <div className="detail-metrics">
@@ -1032,29 +1028,8 @@ function App() {
         </aside>
       )}
 
-      {galleryOpen && photos[galleryIndex] && (
-        <div ref={galleryDialogRef} className="photo-lightbox" role="dialog" aria-modal="true" aria-label="Просмотр фото и видео объекта" tabIndex={-1}>
-          <button className="photo-lightbox-backdrop" type="button" data-dialog-backdrop tabIndex={-1} onClick={closeGallery} aria-hidden="true" />
-          <section className="photo-lightbox-window">
-            <div className="photo-lightbox-toolbar">
-              <span>{galleryIndex + 1} / {photos.length}</span>
-              <button className="icon-button" type="button" onClick={() => setGalleryOpen(false)} aria-label="Закрыть просмотр"><X size={19} /></button>
-            </div>
-            <div className="photo-lightbox-stage">
-              <button type="button" onClick={() => setGalleryIndex((index) => Math.max(0, index - 1))} disabled={galleryIndex <= 0} aria-label="Предыдущий материал"><CaretLeft size={22} /></button>
-              {photos[galleryIndex].type === "video"
-                ? <video src={photos[galleryIndex].src} poster={photos[galleryIndex].poster || undefined} controls autoPlay playsInline aria-label={photos[galleryIndex].alt || `Видеоматериал объекта${currentPhotoStage ? `, ${currentPhotoStage.label.toLocaleLowerCase("ru")}` : ""}`} />
-                : <img src={photos[galleryIndex].src} alt={photos[galleryIndex].alt || `${currentPhotoTitle}${currentPhotoStage ? `, ${currentPhotoStage.label.toLocaleLowerCase("ru")}` : ""}`} />}
-              <button type="button" onClick={() => setGalleryIndex((index) => Math.min(photos.length - 1, index + 1))} disabled={galleryIndex >= photos.length - 1} aria-label="Следующий материал"><CaretRight size={22} /></button>
-            </div>
-            <div className="photo-lightbox-caption">
-              <strong>{currentPhotoTitle}</strong>
-              {currentPhotoStage && <span className={`photo-stage-label is-${currentPhotoStage.tone}`}>{currentPhotoStage.label}</span>}
-              <span>{photos[galleryIndex].updated_at ? `Обновлено: ${photos[galleryIndex].updated_at}` : "Дата не указана"}</span>
-            </div>
-          </section>
-        </div>
-      )}
+      {galleryOpen && photos[galleryIndex] && <MediaViewer items={photos} index={galleryIndex} select={setGalleryIndex}
+        title={selected?.name || currentPhotoTitle} stage={currentPhotoStage?.label} close={closeGallery}/>}
       {participationTab && <ParticipationHub initialObject={selected} initialTab={participationTab} onClose={closeParticipation} />}
       {loadState === "error" && !panelOpen && <button type="button" className="retry-map" onClick={load}>Нет данных · Повторить</button>}
     </main>

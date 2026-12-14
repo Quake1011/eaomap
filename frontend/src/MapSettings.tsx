@@ -1,7 +1,8 @@
+import { ThemePicker } from "./SiteTheme";
 import { useEffect, useState } from "react";
 import {
-  Buildings, Check, CircleDashed, Desktop, Fire, GridFour, MapPin, Moon,
-  Polygon, Ruler, Sun, TextT, ArrowCounterClockwise, X, MapTrifold,
+  Buildings, Check, CircleDashed, Fire, GridFour, MapPin,
+  Polygon, Ruler, TextT, ArrowCounterClockwise, X, MapTrifold,
 } from "@phosphor-icons/react";
 import useDialogFocus from "./useDialogFocus";
 
@@ -13,7 +14,6 @@ const overlays = [
   ["grid", "Сетка координат", GridFour],
   ["scale", "Линейка масштаба", Ruler],
 ] as const;
-const themes = [["system", "Авто", Desktop], ["light", "Светлая", Sun], ["dark", "Тёмная", Moon]] as const;
 const modes = [
   ["points", "Метки", MapPin, "Цвет и значок показывают направление проекта."],
   ["heat", "Плотность", Fire, "Чем теплее цвет, тем больше объектов рядом. Нажмите на пятно, чтобы открыть проекты."],
@@ -23,10 +23,9 @@ const bases = [["street", "Улицы"], ["mono", "Моно"], ["plain", "Схе
 export type MapSettings = Record<typeof overlays[number][0], boolean> & {
   base: typeof bases[number][0];
   mode: typeof modes[number][0];
-  theme: typeof themes[number][0];
 };
 const defaults: MapSettings = {
-  base: "street", mode: "points", theme: "system", region: true,
+  base: "street", mode: "points", region: true,
   districts: true, names: true, settlements: true, grid: false, scale: false,
 };
 const storageKey = "eao.map.settings.v1";
@@ -36,7 +35,6 @@ function readSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
     for (const [key] of overlays) if (typeof saved?.[key] === "boolean") next[key] = saved[key];
-    if (themes.some(([id]) => id === saved?.theme)) next.theme = saved.theme;
     if (modes.some(([id]) => id === saved?.mode)) next.mode = saved.mode;
     if (bases.some(([id]) => id === saved?.base)) next.base = saved.base;
   } catch { /* Storage is optional. */ }
@@ -45,31 +43,13 @@ function readSettings() {
 
 export function useMapSettings() {
   const [settings, setSettings] = useState(readSettings);
-  const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
-  useEffect(() => {
-    const media = matchMedia("(prefers-color-scheme: dark)");
-    const change = () => setSystemDark(media.matches);
-    media.addEventListener("change", change);
-    return () => media.removeEventListener("change", change);
-  }, []);
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch { /* private browsing */ }
   }, [settings]);
-  const dark = settings.theme === "system" ? systemDark : settings.theme === "dark";
-  return { settings, setSettings, dark };
+  return { settings, setSettings };
 }
 
 type Props = { settings: MapSettings; change: (next: MapSettings) => void; close: () => void };
-export function ThemePicker({settings, change}: Omit<Props, "close">) {
-  return <div className="theme-picker">
-    <strong>Тема</strong>
-    <div role="group" aria-label="Тема карты" className="map-options">
-      {themes.map(([id,label,Icon]) => <button type="button" key={id} aria-pressed={settings.theme === id}
-        onClick={() => change({...settings, theme:id})}><Icon size={18} weight="duotone"/>{label}</button>)}
-    </div>
-  </div>;
-}
-
 export function LayerPanel({settings, change, close}: Props) {
   const ref = useDialogFocus<HTMLElement>(true, close);
   return <div className="layers-shade" onClick={event => { if (event.target === event.currentTarget) close(); }}>
@@ -93,10 +73,10 @@ export function LayerPanel({settings, change, close}: Props) {
             <Icon size={20} weight="duotone"/>{label}<span>{settings[id] && <Check size={13} weight="bold"/>}</span>
           </button>)}
         </div>
-        <ThemePicker settings={settings} change={change}/>
+        <ThemePicker/>
       </div>
       <footer>
-        <button type="button" onClick={() => change({...defaults, theme:settings.theme})}><ArrowCounterClockwise size={16}/>Сбросить слои</button>
+        <button type="button" onClick={() => change({...defaults})}><ArrowCounterClockwise size={16}/>Сбросить слои</button>
         <button type="button" onClick={close}>Готово</button>
       </footer>
     </section>

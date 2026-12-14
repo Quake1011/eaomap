@@ -3,15 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#2e4ea4" />
+    <script src="{{ url_for('static', filename='modern/assets/site-theme-v1.js') }}"></script>
     <title>Карта развития ЕАО</title>
     <meta name="description" content="Интерактивная карта объектов и проектов развития Еврейской автономной области." />
-    <meta name="theme-color" content="#f8fafc" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="{{ asset_base_url }}/npm/ol@10.6.1/ol.css" />
     <link rel="stylesheet" href="{{ url_for('static', filename='site/site.css') }}" />
     <script src="{{ url_for('static', filename='site/loading-screen.js') }}" defer></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='legacy-theme.css') }}" />
   </head>
   <body class="site-page">
     <a class="skip-link" href="#map-container">Перейти к карте</a>
@@ -66,6 +68,7 @@
         </div>
 
         <div class="filter-stack">
+          {% include "theme_select.html" %}
           <div class="search-field-wrap">
             <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4a4 4 0 104 4 4 4 0 00-4-4zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" fill="currentColor"/></svg>
             <input class="field-input search-input" id="search-input" type="search" aria-label="Поиск объектов" placeholder="Название, район или населённый пункт" />

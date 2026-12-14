@@ -9,6 +9,7 @@
       <h1 class="page-heading">Вход в админ-панель</h1>
       <p class="page-copy">Панель управления объектами, голосованием, аудитом действий и пересборкой интерактивной карты из базы данных.</p>
       <form class="auth-form" method="post" action="{{ url_for('admin_login') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
         <label class="field">
           <span class="field-label">Логин</span>
           <input class="field-input" type="text" name="username" autocomplete="username" required />

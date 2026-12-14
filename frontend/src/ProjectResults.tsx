@@ -1,3 +1,5 @@
+import { BrandLoader } from "./BrandLoader";
+import { adminFetch } from "./adminClient";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowSquareOut, Check, Plus, SpinnerGap, X } from "@phosphor-icons/react";
@@ -34,7 +36,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body) headers.set("Content-Type", "application/json");
-  const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
+  const response = await adminFetch(path, { ...init, headers, credentials: "same-origin" });
   const body = await response.text();
   let result: Record<string, unknown> = {};
   try { result = body ? JSON.parse(body) as Record<string, unknown> : {}; } catch { result = {}; }
@@ -225,7 +227,7 @@ function ProjectResults({ summary, onUpdated }: Props) {
           </div>
           {error && <div className="admin-alert is-error" role="alert">{error}</div>}
           {notice && <div className="admin-alert is-success" role="status">{notice}</div>}
-          {loading ? <div className="admin-loading-inline"><SpinnerGap className="spin" size={19} /> Загружаем результаты</div> : activities.length === 0 ? (
+          {loading ? <BrandLoader label="Загружаем результаты"/> : activities.length === 0 ? (
             <div className="admin-empty"><Check size={22} /><strong>Записей пока нет</strong><span>Добавьте публикацию, обучение или подтверждение поддержки партнёра.</span></div>
           ) : (
             <div className="engagement-list project-results-list">

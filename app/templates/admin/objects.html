@@ -54,6 +54,7 @@
         <a class="button button-secondary" href="{{ url_for('admin_objects') }}">Сбросить</a>
       </form>
       <form class="category-form" method="post" action="{{ url_for('admin_category_create') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
         <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
         <label class="field">
           <span class="field-label">Новая категория</span>
@@ -77,6 +78,7 @@
         {% for category_row in category_rows %}
           <article class="category-manager-item">
             <form class="category-manager-edit" method="post" action="{{ url_for('admin_category_rename') }}">
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
               <input type="hidden" name="current_name" value="{{ category_row.name }}" />
               <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
               <input
@@ -102,6 +104,7 @@
               data-entity-name="{{ category_row.name }}"
               data-confirm-word="{{ delete_confirm_word }}"
             >
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
               <input type="hidden" name="name" value="{{ category_row.name }}" />
               <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
               <button
@@ -121,6 +124,7 @@
 
     <div class="bulk-tools">
       <form class="csv-import-form" method="post" action="{{ url_for('admin_objects_import') }}" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
         <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
         <label class="field csv-file-field">
           <span class="field-label">Импорт CSV</span>
@@ -176,6 +180,7 @@
                   data-entity-name="{{ object.name }}"
                   data-confirm-word="{{ delete_confirm_word }}"
                 >
+                  <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
                   <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}" />
                   <button class="button button-inline-danger" type="submit">Удалить</button>
                 </form>

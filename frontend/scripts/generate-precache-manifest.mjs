@@ -26,8 +26,9 @@ const manifest = publicAssets.map((name) => `/static/modern/assets/${name}`);
 const workerSource = await readFile(resolve(projectRoot, "frontend/public/sw.js"), "utf8");
 const indexPath = resolve(outputDirectory, "index.html");
 const indexHtml = await readFile(indexPath, "utf8");
+const themeSource = await readFile(resolve(assetDirectory, "site-theme-v1.js"), "utf8");
 const buildVersion = createHash("sha256")
-  .update([...buildAssets, workerSource, indexHtml].join("\n"))
+  .update([...buildAssets, themeSource, workerSource, indexHtml].join("\n"))
   .digest("hex")
   .slice(0, 12);
 const cacheSequence = `${Date.now()}-${buildVersion}`;

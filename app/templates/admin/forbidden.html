@@ -10,6 +10,7 @@
       <p class="page-copy">Откройте современную панель. В ней показаны разделы и действия, доступные вашей учётной записи.</p>
       <a class="button button-primary" href="{{ (public_frontend_url or request.host_url).rstrip('/') }}/admin/">Открыть панель управления</a>
       <form method="post" action="{{ url_for('admin_logout') }}" style="margin-top: 12px">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}" />
         <button class="button button-secondary" type="submit">Выйти из учётной записи</button>
       </form>
     </div>

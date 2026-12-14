@@ -1,0 +1,149 @@
+/* One document palette, including lazy routes and dialogs mounted on body. */
+.site-tools {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.site-theme {position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:42px;height:42px;border-radius:8px;color:var(--brand);cursor:pointer}
+.site-theme:hover {background:var(--brand-soft)}
+.site-theme:focus-within {outline:2px solid var(--brand);outline-offset:1px}
+.site-theme select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.public-results-header .site-theme {margin-left:auto}
+.admin-login-card .site-tools {margin:6px 0 -10px}
+.admin-login-card .site-tools a {margin:0}
+.admin-topbar .admin-topbar-actions {gap:10px}
+@media (max-width:640px) {
+  .admin-topbar .admin-topbar-actions {gap:2px}
+  .admin-topbar .guide-trigger span {display:none}
+  .public-results-header {gap:5px}
+  .not-found-brand .party-logo {width:105px;height:auto}
+  .not-found-header {gap:6px}
+}
+:root[data-theme=dark] {
+  --page:#0d192a;--surface:#152338;--surface-soft:#192a42;--surface-muted:#233752;
+  --text:#edf5ff;--text-soft:#c5d5eb;--text-muted:#a8bdd9;--text-faint:#90a9cc;
+  --ink:#eff5ff;--brand-deep:#e5efff;--blue:#94c2ff;--brand:#94c2ff;--brand-soft:#263f61;
+  --brand-hover:#335bb1;--accent-fill:#345fc0;--line:#31455f;--line-strong:#587090;
+  --positive:#8ee4c5;--negative:#ffabba;--warning:#ffcf86;
+  --color-brand:var(--brand);--color-canvas:var(--page);--color-ink:var(--ink);
+  --color-slate-500:var(--text-muted);--color-slate-600:var(--text-soft);--color-slate-200:var(--line);
+  background:var(--page);color:var(--text);
+}
+:root[data-theme=dark] :is(.not-found-page,.public-results-page,.privacy-info-page,.brand-wait.full) {background:var(--page);color:var(--text)}
+:root[data-theme=dark] :is(.party-logo,.brand-wait img) {padding:4px;background:white;border-radius:6px;object-fit:contain}
+:root[data-theme=dark] .brand-wait img {box-sizing:content-box}
+:root[data-theme=dark] :is(.brand-wait,.privacy-info-page .bg-white,.visitor-consent,.app-update-notice,.public-results-page select) {
+  background:var(--surface);color:var(--text);border-color:var(--line);
+}
+:root[data-theme=dark] :is(.public-results-page p,.public-progress-copy small,.visitor-consent p,.app-update-copy span,.app-update-dismiss) {color:var(--text-soft)}
+:root[data-theme=dark] :is(.app-update-copy strong,.visitor-consent-actions button) {color:var(--brand);border-color:var(--line-strong)}
+:root[data-theme=dark] :is(.public-progress-track,.app-update-dismiss:hover,.not-found-secondary:hover) {background:var(--surface-muted)}
+:root[data-theme=dark] .not-found-secondary:hover {color:var(--text)}
+:root[data-theme=dark] .not-found-code {border-color:var(--line)}
+:root[data-theme=dark] .public-results-error {color:var(--negative)}
+:root[data-theme=dark] :is(.not-found-primary,.app-update-button,.privacy-info-page .bg-brand) {background:var(--accent-fill);color:white}
+:root[data-theme=dark] :is(.not-found-primary,.app-update-button,.privacy-info-page .bg-brand):hover {background:var(--brand-hover)}
+
+/* Keep the media itself color-accurate on a neutral stage in either theme. */
+:root[data-theme=light] .viewer-window {color:var(--text);background:var(--surface);border-color:var(--line)}
+:root[data-theme=light] .viewer-window :is(header span,.viewer-copy small) {color:var(--text-soft)}
+:root[data-theme=light] .viewer-window :is(header,footer,.viewer-thumbs) button {background:var(--surface-muted);color:var(--brand)}
+:root[data-theme=light] .viewer-window :is(header,footer,.viewer-thumbs) button:hover:enabled {background:#dce7ff}
+:root[data-theme=light] .viewer-thumbs button[aria-pressed=true] {border-color:var(--brand)}
+.viewer-stage {color:white}
+:root[data-theme=dark] .viewer-window {background:var(--surface);color:var(--text)}
+
+/* Team workspace. Use the same palette in the independently loaded role panels. */
+:root[data-theme=dark] :is(.admin-view,.admin-shell,.admin-login-page,.team-manual) {
+  --ink:var(--text);--muted:var(--text-muted);--tint:var(--brand-soft);--paper:var(--page);
+  --brand:var(--blue);--line:#31455f;color-scheme:dark;background:var(--page);color:var(--ink);
+}
+:root[data-theme=dark] .admin-view :is(
+  .admin-login-card,.admin-sidebar,.admin-topbar,.admin-card,.admin-metric,.admin-confirm-dialog,.team-manual,
+  .admin-notification-popover,.admin-notification-trigger,.admin-location-results,.admin-icon-button,
+  .engagement-metrics article,.inspection-target,.inspection-metrics article,.department-panel,.department-metrics article,
+  .department-report,.inspection-card,.engagement-item,.engagement-poll-option,.engagement-create-poll,
+  .csv-mapping-fields,.admin-photo-slot,.admin-table,.admin-form-actions
+) {background:var(--surface);border-color:var(--line);color:var(--text);box-shadow:none}
+:root[data-theme=dark] .admin-view :is(
+  h1,h2,h3,h4,.admin-login-form label,.admin-brand,.admin-field,.admin-select,.admin-search,.admin-object-link,
+  .admin-notification-item strong,.engagement-body,.inspection-object,.department-report-main,.admin-confirm-dialog strong,
+  .admin-category-admin-row strong,.admin-table td strong,.admin-card-heading strong,.admin-photo-slot-head strong,
+  .admin-photo-stage-guide strong,.admin-location-results strong,.admin-shell b,
+  .csv-preview-heading strong,.csv-preview-summary strong,.csv-media-mapping-heading strong,
+  .engagement-poll-options-heading strong,.engagement-linked-project strong,.engagement-report-history article strong,
+  .inspection-assignee strong,.inspection-history strong,.department-history-event strong
+) {color:var(--text)}
+:root[data-theme=dark] .admin-view :is(
+  .admin-sidebar nav button,.admin-sidebar nav button svg,.admin-login-card>p,.admin-shell label,
+  .admin-shell small,.admin-shell p,.admin-shell time,.admin-empty,.admin-import-card input[type=file],
+  .admin-category-admin-row small,.admin-account-identity small,.admin-section-heading>span,
+  .admin-notification-item span,.admin-notification-popover header small,.admin-notification-empty,
+  .admin-table td,.admin-table th,.admin-pagination span,.admin-topbar>div:first-child,.admin-confirm-dialog p,
+  .admin-notification-trigger,.admin-sidebar-bottom>div>button,.admin-alert button,.admin-shell .draft-state,
+  .admin-field span,.admin-audit-action,.admin-location-results button,.admin-notification-item,
+  .engagement-item-kind,.engagement-location,.engagement-tabs button,.engagement-filter-row>span,.engagement-poll-options,
+  .department-metrics article span,.department-report-kind,.department-result-count,.inspection-kicker,
+  .inspection-metrics article>span,.inspection-list-heading span,.engagement-metrics em,
+  .department-security-note,.department-section-title,.department-file-picker>span,.department-file-list li,
+  .inspection-history li,.inspection-object svg,.project-results-evidence,.csv-mapping-fields label
+) {color:var(--text-soft)}
+:root[data-theme=dark] .admin-view :is(
+  .admin-sidebar nav button:is(:hover,.is-active),.admin-sidebar nav button.is-active svg,
+  .admin-icon-button,.admin-card-icon,.admin-secondary-button,.admin-back-link,.admin-notification-popover header button,
+  .admin-quiet-button,.admin-import-template,.admin-shell a,.admin-shell summary,.engagement-tabs button.is-active,
+  .engagement-add-option,.department-report-summary button,.engagement-linked-project,.inspection-target strong,.department-attachments a,
+  .admin-account-count,.admin-section-heading>div>span,.metric-icon.is-blue,.admin-status.is-planned
+) {color:var(--brand)}
+:root[data-theme=dark] .admin-view :is(.admin-login-form,.admin-shell,.admin-confirm-dialog,.team-manual) :is(input,textarea,select):not([type=checkbox],[type=radio],[type=range],[type=file]) {
+  color:var(--text);background:var(--page);border-color:var(--line-strong);
+}
+:root[data-theme=dark] .admin-view :is(input,textarea)::placeholder {color:var(--text-faint)}
+:root[data-theme=dark] .admin-view :is(input,textarea,select):focus {outline:2px solid var(--brand);outline-offset:1px}
+:root[data-theme=dark] .admin-view .team-manual>label {background:var(--page);border-color:var(--line-strong)}
+:root[data-theme=dark] .admin-view .team-manual input:focus {outline:none}
+:root[data-theme=dark] .admin-view :is(.admin-table th,.admin-table tbody tr:hover,.admin-search,.admin-photo-stage-guide,
+  .admin-notification-item,.admin-sidebar-bottom>a,.admin-secondary-button,.admin-icon-button,.catalog-preferences button,
+  .team-manual details button,.editor-steps button,.admin-location-results button,.admin-photo-slot-head,
+  .department-history,.department-security-note,.department-actions-readonly,.department-prior-response,
+  .department-response-form,.department-file-picker,.department-closed-note,.department-report-summary,
+  .engagement-assignment-row,.engagement-poll-options,.department-action-list,.engagement-eligibility-note,.engagement-report-history,.engagement-linked-project,
+  .inspection-report,.inspection-guidance,.inspection-instructions,.inspection-upload-field,
+  .csv-media-mapping,.csv-preview-summary,.csv-mapping-fields label) {
+  background:var(--surface-soft);border-color:var(--line);
+}
+:root[data-theme=dark] .admin-view :is(.admin-notification-item.is-unread,.admin-notification-item:hover,.admin-notification-trigger:hover,
+  .admin-sidebar nav button:is(:hover,.is-active),.admin-secondary-button:hover:enabled,.catalog-preferences button[aria-pressed=true],
+  .editor-steps button:hover,.admin-icon-button:hover,.admin-location-results button:hover,.admin-account-count,
+  .admin-sidebar nav button>i,.recent-mark,.metric-icon,.admin-card-icon,.admin-section-heading>div>span,.admin-account-identity strong i) {
+  background:var(--brand-soft);color:var(--brand);border-color:var(--line-strong);
+}
+:root[data-theme=dark] .admin-view :is(.admin-primary-button,.admin-shell .admin-primary-button,.admin-notification-trigger i) {color:#fff;background:var(--accent-fill)}
+:root[data-theme=dark] .admin-view .admin-primary-button:hover:enabled {background:var(--brand-hover)}
+:root[data-theme=dark] .admin-view :is(.admin-progress,.admin-mini-track,.admin-bar-row>div,.admin-readiness-list .is-demo,.admin-system-state,.engagement-poll-results>div) {background:var(--surface-muted);color:var(--text-soft)}
+:root[data-theme=dark] .admin-view :is(.admin-data-warning,.admin-data-warning button,.inspection-review-note,.session-warning,.session-warning button,.csv-preview-warning,.metric-icon.is-amber,.is-pending,.admin-status.is-active,.is-forwarded,.is-reviewing,.is-revision_requested) {
+  color:var(--warning);background:#392e22;border-color:#745737;
+}
+:root[data-theme=dark] .admin-view :is(.admin-data-warning strong,.admin-data-warning span,.admin-data-warning button:hover) {color:var(--warning)}
+:root[data-theme=dark] .admin-view :is(.admin-danger-button,.admin-icon-button.is-danger,.admin-danger-button:hover:enabled,.admin-dialog-icon,.metric-icon.is-rose,.is-error,.is-rejected,.is-cancelled,.admin-audit-action[data-action="login_failed"]) {
+  color:var(--negative);background:#442533;border-color:#763b4d;
+}
+:root[data-theme=dark] .admin-view :is(.is-ready,.is-done,.is-approved,.is-confirmed,.is-resolved,.is-success,.metric-icon.is-teal,.is-open):not(i,button) {
+  background:#113b39;color:var(--positive);border-color:#255b51;
+}
+:root[data-theme=dark] .admin-view :is(.admin-status.is-planned,.inspection-status,.engagement-status,.department-status):not(.is-approved,.is-confirmed,.is-pending,.is-rejected,.is-open,.is-resolved,.is-revision_requested) {background:var(--surface-muted);color:var(--text-soft)}
+:root[data-theme=dark] .admin-view :is(.admin-card-heading,.admin-section-heading,.admin-table td,.admin-table tr,.admin-table-heading,
+  .admin-recent-row,.admin-account-row,.admin-category-admin-row,.admin-pagination,.admin-notification-popover header,
+  .admin-notification-item,.admin-sidebar-bottom>div,.engagement-tabs,.engagement-item,.department-history-event,
+  .department-report-heading,.inspection-list-heading,.inspection-card,.admin-photo-slot-head) {border-color:var(--line)}
+
+:root[data-theme=dark] .admin-view :is(.admin-photo-stage-guide li,.admin-shell input[type=file]) {
+  color:var(--text-soft);border-color:var(--line-strong);background:var(--page);
+}
+:root[data-theme=dark] .admin-view .admin-photo-stage-guide li>span {background:var(--surface-muted);color:var(--text-soft)}
+:root[data-theme=dark] .admin-view .admin-photo-stage-guide li.is-complete {color:var(--positive);border-color:#255b51}
+:root[data-theme=dark] .admin-view .admin-photo-stage-guide li.is-complete>span {background:#206450;color:white}
+:root[data-theme=dark] .admin-view .admin-shell input[type=file]::file-selector-button {
+  background:var(--brand-soft);color:var(--brand);border:none;border-radius:4px;padding:4px 8px;margin-right:8px;cursor:pointer;
+}
+:root[data-theme=dark] .admin-view .admin-shell .admin-search input {background:transparent}
+:root[data-theme=dark] .atlas {--accent-fill:#345fc0}
+:root[data-theme=dark] .atlas .theme-picker .map-options button[aria-pressed=true] {
+  background:var(--brand-soft);color:var(--brand);border-color:var(--brand);
+}

@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#2e4ea4" />
+    <script src="/static/modern/assets/site-theme-v1.js"></script>
+    <style>html[data-theme=dark]{--boot-bg:#0d192a}html[data-theme=dark] .boot-logo{box-sizing:content-box;background:#fff;border-radius:6px;padding:5px}</style>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="manifest" href="/static/modern/manifest.webmanifest" />
@@ -11,11 +13,13 @@
     <link rel="apple-touch-icon" href="/static/modern/icons/eao-192.png" />
     <meta name="description" content="Карта проектов команды «Единой России» в Еврейской автономной области. Поиск по району, направлению и году." />
     <title>Карта проектов ЕАО</title>
-    <script type="module" crossorigin src="/static/modern/assets/index-kiulOhg8.js"></script>
-    <link rel="stylesheet" crossorigin href="/static/modern/assets/index-CpKW5OaO.css">
-    <meta name="eao-build-version" content="443da1190dcd" />
+    <script type="module" crossorigin src="/static/modern/assets/index-RXm7AUfH.js"></script>
+    <link rel="stylesheet" crossorigin href="/static/modern/assets/index-kpWjEmge.css">
+    <meta name="eao-build-version" content="a71319eca84b" />
 </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div role="status" style="position:fixed;inset:0;display:grid;place-content:center;background:var(--boot-bg,#f4f7fc)">
+      <img class="boot-logo" src="/static/modern/assets/loading-mark-vBtjpp02.svg" width="172" height="44" alt="Загружаем карту проектов ЕАО" />
+    </div></div>
   </body>
 </html>

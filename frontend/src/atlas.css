@@ -250,8 +250,6 @@
   .status-rail button{font-size:12px;padding:0 8px}
 }
 
-.atlas .photo-lightbox-window{background:#101f44}
-.atlas .photo-lightbox{background:#06122fba}
 @media(max-width:760px){
   .atlas-header .party-logo{width:clamp(90px,27vw,122px)}
   .catalog-order button{min-height:44px}

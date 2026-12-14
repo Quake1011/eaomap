@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import html
 import http.client
 import mimetypes
 import time
@@ -252,34 +251,24 @@ def demo_photo_asset(photo_key: str) -> object:
     if not normalized_key:
         return Response(status=404)
 
-    digest = hashlib.sha1(normalized_key.encode("utf-8")).hexdigest()
-    accent = f"#{digest[:6]}"
-    accent_soft = f"#{digest[6:12]}"
-    accent_warm = f"#{digest[12:18]}"
-    safe_label = html.escape(normalized_key.replace("-", " ").upper()[:48])
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 860" role="img" aria-label="Демо-фото объекта">
-  <defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-  <stop offset="0%" stop-color="{accent}"/>
-  <stop offset="55%" stop-color="{accent_soft}"/>
-  <stop offset="100%" stop-color="{accent_warm}"/>
-</linearGradient>
-<pattern id="grid" width="72" height="72" patternUnits="userSpaceOnUse">
-  <path d="M72 0H0V72" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
-</pattern>
-  </defs>
-  <rect width="1280" height="860" fill="url(#bg)"/>
-  <rect width="1280" height="860" fill="url(#grid)"/>
-  <circle cx="214" cy="180" r="140" fill="rgba(255,255,255,0.10)"/>
-  <circle cx="1080" cy="148" r="168" fill="rgba(255,255,255,0.08)"/>
-  <circle cx="1120" cy="700" r="216" fill="rgba(255,255,255,0.10)"/>
-  <path d="M0 640C160 560 280 574 420 628C560 682 690 726 850 680C1010 634 1120 560 1280 590V860H0Z" fill="rgba(255,255,255,0.16)"/>
-  <rect x="68" y="68" width="1144" height="724" rx="34" fill="rgba(9,18,27,0.18)" stroke="rgba(255,255,255,0.28)"/>
-  <text x="104" y="160" fill="white" font-size="42" font-weight="700" font-family="'Segoe UI', Tahoma, sans-serif">EAO MAP</text>
-  <text x="104" y="220" fill="rgba(255,255,255,0.92)" font-size="76" font-weight="800" font-family="'Segoe UI', Tahoma, sans-serif">Демо-фото объекта</text>
-  <text x="104" y="288" fill="rgba(255,255,255,0.82)" font-size="28" font-weight="500" font-family="'Segoe UI', Tahoma, sans-serif">Локальная заглушка без внешних CDN и фотосервисов</text>
-  <text x="104" y="740" fill="rgba(255,255,255,0.74)" font-size="24" font-weight="600" font-family="'Segoe UI', Tahoma, sans-serif">{safe_label}</text>
+    position = normalized_key.rsplit("-", 1)[-1]
+    label = f"Материал {position}" if position in {"1", "2", "3", "4"} else "Карта проектов ЕАО"
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 860" role="img" aria-label="Демонстрационный материал">
+  <rect width="1280" height="860" fill="#eaf1ff"/>
+  <g font-family="Segoe UI, sans-serif" fill="#18376d">
+    <text x="88" y="130" font-size="36" font-weight="600">{label}</text>
+    <text x="84" y="238" font-size="74" font-weight="700">Демонстрационный объект</text>
+    <text x="88" y="316" font-size="40">Фотография пока не добавлена</text>
+  </g>
+  <path fill="#cfdef7" d="M0 640 220 490 440 610 760 432 960 555 1160 432 1280 514V860H0Z"/>
+  <path fill="#acc6ee" d="M0 718 360 550 630 710 950 570 1280 710V860H0Z"/>
+  <g stroke="#315ca8" stroke-width="8" fill="#fff" stroke-linejoin="round">
+    <path d="M-5 789h1290M263 788V590h752v198M477 788V559h326v229M443 559l197-99 197 99Z"/>
+    <path d="M312 638h120v77H312zM851 638h120v77H851zM587 789V635h106v154M519 590v164M759 590v164"/>
+    <path d="M640 460v-93"/>
+  </g>
+  <path fill="#cd2946" d="M644 367h84l-15 19 15 19h-84Z"/>
 </svg>"""
     response = Response(svg, mimetype="image/svg+xml")
-    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    response.headers["Cache-Control"] = "public, max-age=86400"
     return response

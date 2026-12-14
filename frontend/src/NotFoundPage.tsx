@@ -1,3 +1,4 @@
+import { ThemeSelect } from "./SiteTheme";
 import { AtlasMark } from "./AtlasMark";
 import { ArrowLeft, ChartLineUp, MapPin } from "@phosphor-icons/react";
 
@@ -9,6 +10,7 @@ export default function NotFoundPage() {
           <AtlasMark/>
           <span><strong>ЕАО</strong><small>Карта проектов</small></span>
         </a>
+        <ThemeSelect/>
       </header>
 
       <main className="not-found-content" aria-labelledby="not-found-title">

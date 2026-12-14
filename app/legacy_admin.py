@@ -4,7 +4,8 @@ import csv
 import io
 from functools import wraps
 
-from flask import Flask, Response, flash, redirect, render_template, request, session, url_for
+from flask import Flask, Response, flash, redirect, render_template, request, url_for
+from app.access_control import authenticate, end_session
 
 from app.access_control import ADMIN_ROLE, current_admin as authenticated_admin
 from app.admin_rules import DELETE_CONFIRM_WORD, delete_confirmation_matches
@@ -12,7 +13,7 @@ from app.data_access import (
     count_audit_log, count_objects, create_category, create_object, delete_category, delete_object,
     diff_object_payload, get_monitoring_snapshot, get_object, get_object_stats,
     list_admins, list_audit_log, list_categories, list_categories_with_usage, list_objects,
-    log_audit_event, rename_category, update_object, verify_admin_credentials,
+    log_audit_event, rename_category, update_object,
     CATEGORIES, DISTRICTS, OBJECT_READINESS_FILTERS, STATUSES,
 )
 from app.map_snapshot import regenerate_map_snapshot
@@ -103,12 +104,6 @@ def session_required(view_func):
 
 
 def request_ip_address() -> str:
-    forwarded = str(request.headers.get("X-Forwarded-For", "")).strip()
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    real_ip = str(request.headers.get("X-Real-IP", "")).strip()
-    if real_ip:
-        return real_ip
     return str(request.remote_addr or "").strip()
 
 
@@ -211,7 +206,7 @@ def admin_index() -> object:
 def admin_login() -> object:
     username = str(request.form.get("username", "")).strip()
     password = str(request.form.get("password", ""))
-    admin = verify_admin_credentials(username, password)
+    admin = authenticate(username, password)
     if not admin:
         log_audit_event(
             action="login_failed",
@@ -223,8 +218,6 @@ def admin_login() -> object:
         )
         flash("Неверный логин или пароль.", "error")
         return redirect(url_for("admin_index"))
-    session.clear()
-    session["admin_id"] = int(admin["id"])
     log_audit_event(
         action="login_success",
         admin_id=int(admin["id"]),
@@ -249,7 +242,7 @@ def admin_logout() -> object:
             ip_address=request_ip_address(),
             user_agent=request_user_agent(),
         )
-    session.clear()
+    end_session()
     flash("Сеанс завершён.", "success")
     return redirect(url_for("admin_index"))
 

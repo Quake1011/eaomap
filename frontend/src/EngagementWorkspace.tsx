@@ -1,3 +1,5 @@
+import { BrandLoader } from "./BrandLoader";
+import { adminFetch } from "./adminClient";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowRight, ArrowSquareOut, Check, ChatCircleText, ClockCounterClockwise, Flag, Lightbulb, Plus, SpinnerGap, ThumbsUp, Trash, Users } from "@phosphor-icons/react";
@@ -43,7 +45,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
+  const response = await adminFetch(path, { ...init, headers, credentials: "same-origin" });
   const body = await response.text();
   let result: Record<string, any> = {};
   try { result = body ? JSON.parse(body) as Record<string, any> : {}; } catch { result = {}; }
@@ -314,7 +316,7 @@ function EngagementWorkspace() {
         {(error || notice) && <div className={`admin-alert ${error ? "is-error" : "is-success"}`} role={error ? "alert" : "status"}>{error || notice}</div>}
 
         {tab !== "polls" && <div className="engagement-filter-row"><label><span>Показать</span><select value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1); }}>{statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><span>{pagination?.total_items ?? 0} записей</span></div>}
-        {loading ? <div className="admin-loading-inline"><SpinnerGap className="spin" size={19} /> Загружаем данные</div> : null}
+        {loading ? <BrandLoader label="Загружаем данные"/> : null}
 
         {!loading && tab === "reports" && <div className="engagement-list">
           {reports.length === 0 ? <div className="admin-empty"><Flag size={22} /><strong>Сообщений пока нет</strong><span>Новые сообщения появятся здесь после отправки жителями.</span></div> : reports.map((report) => {

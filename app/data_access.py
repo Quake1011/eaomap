@@ -111,6 +111,8 @@ if uses_remote_service():
     delete_object = _remote_function("delete_object")
     fetch_objects_for_map = _remote_function("fetch_objects_for_map")
     get_admin = _remote_function("get_admin")
+    revoke_admin_session = _remote_function("revoke_admin_session")
+    revoke_account_sessions = _remote_function("revoke_account_sessions")
     get_monitoring_snapshot = _remote_function("get_monitoring_snapshot")
     get_object = _remote_function("get_object")
     get_object_stats = _remote_function("get_object_stats")
@@ -180,6 +182,8 @@ else:
     delete_object = local_database.delete_object
     fetch_objects_for_map = local_database.fetch_objects_for_map
     get_admin = local_database.get_admin
+    revoke_admin_session = local_database.revoke_admin_session
+    revoke_account_sessions = local_database.revoke_account_sessions
     get_monitoring_snapshot = local_database.get_monitoring_snapshot
     get_object = local_database.get_object
     get_object_stats = local_database.get_object_stats

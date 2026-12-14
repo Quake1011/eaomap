@@ -1,3 +1,5 @@
+import { BrandLoader } from "./BrandLoader";
+import { adminFetch } from "./adminClient";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowSquareOut, Check, ClockCounterClockwise, Flag, MapPin, Plus, SpinnerGap } from "@phosphor-icons/react";
@@ -57,7 +59,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
+  const response = await adminFetch(path, { ...init, headers, credentials: "same-origin" });
   const body = await response.text();
   let result: Record<string, unknown> = {};
   try { result = body ? JSON.parse(body) as Record<string, unknown> : {}; } catch { result = {}; }
@@ -247,7 +249,7 @@ function InspectionsWorkspace({ role }: { role: Role }) {
 
       <section className="inspection-list-section" aria-label="Список проверок">
         <div className="inspection-list-heading"><div><h2>{isVolunteer ? "Назначения" : "Реестр проверок"}</h2><p>{inspections.length} записей</p></div><button className="admin-secondary-button" type="button" onClick={() => void load()} disabled={loading}><ClockCounterClockwise size={15} /> Обновить</button></div>
-        {loading ? <div className="admin-loading-inline"><SpinnerGap className="spin" size={18} /> Загружаем проверки</div> : inspections.length === 0 ? (
+        {loading ? <BrandLoader label="Загружаем проверки"/> : inspections.length === 0 ? (
           <div className="admin-empty inspection-empty"><Flag size={23} /><strong>{isVolunteer ? "Пока нет назначений" : "Проверки ещё не назначены"}</strong><span>{isVolunteer ? "Новые задачи появятся здесь после назначения координатором." : "Создайте первое назначение. Отчёты попадут в статистику только после подтверждения."}</span></div>
         ) : <div className="inspection-list">{inspections.map((inspection) => {
           const canSubmit = isVolunteer && ["assigned", "revision_requested"].includes(inspection.status);

@@ -1,10 +1,12 @@
 """Shared browser safeguards for the public UI and API."""
 from collections import OrderedDict, deque
+from secrets import compare_digest
 from threading import Lock
 from time import monotonic
 
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, request, session
 
+from app.access_control import csrf_token
 from app.public_limits import PublicLimits
 
 
@@ -53,6 +55,25 @@ def protect_http(app: Flask, *, backend: bool = False, public_origins: tuple[str
     limits = PublicLimits()
     app.before_request(limits.guard)
     app.teardown_request(limits.release)
+    if backend:
+        app.jinja_env.globals["csrf_token"] = csrf_token
+
+        @app.before_request
+        def verify_admin_write():
+            path = request.path
+            if request.method in {"GET", "HEAD", "OPTIONS"} or not path.startswith(("/admin/", "/api/admin/", "/api/department/")):
+                return None
+            supplied = request.headers.get("X-CSRF-Token", "")
+            if not supplied and path.startswith("/admin/"):
+                supplied = request.form.get("_csrf", "")
+            expected = session.get("csrf")
+            if not expected or not supplied.isascii() or not compare_digest(expected, supplied):
+                if path.startswith(("/api/admin/", "/api/department/")):
+                    if not session.get("sid") and path != "/api/admin/login":
+                        return jsonify(error="unauthorized"), 401
+                    return jsonify(error="csrf_invalid"), 403
+                return Response("Обновите страницу и повторите действие.", status=403, mimetype="text/plain")
+            return None
 
     @app.after_request
     def protect_response(response: Response) -> Response:
@@ -61,6 +82,11 @@ def protect_http(app: Flask, *, backend: bool = False, public_origins: tuple[str
         headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'")
-        if request.path.startswith(("/admin", "/api/admin/", "/api/objects/", "/api/public/objects/", "/api/engagement/")):
+        if request.path.startswith(("/admin", "/api/admin/", "/api/department/")):
+            headers["Referrer-Policy"] = "no-referrer"
+            headers["X-Frame-Options"] = "DENY"
+            headers["X-Robots-Tag"] = "noindex, nofollow"
+            headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'; connect-src 'self'"
+        if request.path.startswith(("/admin", "/api/admin/", "/api/department/", "/api/objects/", "/api/public/objects/", "/api/engagement/")):
             headers["Cache-Control"] = "private, no-store"
         return response

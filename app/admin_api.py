@@ -5,7 +5,8 @@ import io
 import json
 import urllib.error
 
-from flask import Blueprint, Response, current_app, g, jsonify, request, session
+from flask import Blueprint, Response, current_app, g, jsonify, request
+from app.access_control import authenticate, csrf_token, end_session
 
 from app.access_control import ADMIN_ONLY, ALL_ROLES, EDITOR_ROLES, MONITOR_ROLES, STAFF_ROLES, current_admin, role_allows
 
@@ -30,6 +31,7 @@ from app.data_access import (
     list_categories,
     list_categories_with_usage,
     list_admins,
+    revoke_account_sessions,
     list_admin_notifications,
     list_audit_log,
     list_objects,
@@ -38,7 +40,6 @@ from app.data_access import (
     rename_category,
     update_admin_account,
     update_object,
-    verify_admin_credentials,
 )
 from app.geosearch import (
     build_osm_address_search_requests,
@@ -67,6 +68,7 @@ def _current_admin() -> dict[str, object] | None:
 def _admin_api_roles(endpoint: str, method: str) -> frozenset[str]:
     if endpoint in {
         "admin_api.admin_session",
+        "admin_api.admin_touch",
         "admin_api.admin_logout",
         "admin_api.admin_meta",
         "admin_api.admin_notifications",
@@ -146,7 +148,12 @@ def _object_filters(values) -> dict[str, object]:
 
 @admin_api.get("/api/admin/session")
 def admin_session() -> Response:
-    return jsonify({"admin": _current_admin()})
+    return jsonify({"admin": _current_admin(), "csrf": csrf_token()})
+
+
+@admin_api.post("/api/admin/session/touch")
+def admin_touch() -> Response:
+    return jsonify(ok=True)
 
 
 @admin_api.post("/api/admin/login")
@@ -156,7 +163,7 @@ def admin_login() -> Response | tuple[Response, int]:
         payload = request.form
     username = str(payload.get("username", "")).strip()
     password = str(payload.get("password", ""))
-    admin = verify_admin_credentials(username, password)
+    admin = authenticate(username, password)
     if not admin:
         log_audit_event(
             action="login_failed",
@@ -167,8 +174,6 @@ def admin_login() -> Response | tuple[Response, int]:
             details={"reason": "invalid_credentials"},
         )
         return jsonify({"error": "invalid_credentials"}), 401
-    session.clear()
-    session["admin_id"] = int(admin["id"])
     log_audit_event(
         action="login_success",
         admin_id=int(admin["id"]),
@@ -178,6 +183,7 @@ def admin_login() -> Response | tuple[Response, int]:
         user_agent=_request_user_agent(),
     )
     return jsonify({
+        "csrf": csrf_token(),
         "admin": {
             "id": int(admin["id"]),
             "username": str(admin["username"]),
@@ -200,7 +206,7 @@ def admin_logout() -> Response | tuple[Response, int]:
         ip_address=_request_ip_address(),
         user_agent=_request_user_agent(),
     )
-    session.clear()
+    end_session()
     return jsonify({"ok": True})
 
 
@@ -228,7 +234,25 @@ def admin_notifications_read() -> Response | tuple[Response, int]:
 
 @admin_api.get("/api/admin/accounts")
 def admin_accounts() -> Response:
-    return jsonify({"accounts": list_admins()})
+    return jsonify({"accounts": list_admins(include_sessions=True)})
+
+
+@admin_api.post("/api/admin/accounts/<int:account_id>/revoke")
+def admin_account_revoke(account_id: int) -> Response | tuple[Response, int]:
+    admin = _current_admin()
+    if not admin:
+        return jsonify(error="unauthorized"), 401
+    account = revoke_account_sessions(account_id)
+    if not account:
+        return jsonify(error="not_found"), 404
+    log_audit_event(
+        action="admin_sessions_revoked", admin_id=int(admin["id"]), username=str(admin["username"]),
+        entity_type="admin_account", entity_id=account_id, entity_label=str(account["username"]),
+        ip_address=_request_ip_address(), user_agent=_request_user_agent(),
+    )
+    if account_id == admin["id"]:
+        end_session()
+    return jsonify(ok=True)
 
 
 @admin_api.post("/api/admin/accounts")
@@ -302,6 +326,8 @@ def admin_account_update(account_id: int) -> Response | tuple[Response, int]:
         user_agent=_request_user_agent(),
         details=details,
     )
+    if password is not None and account_id == admin["id"]:
+        end_session()
     return jsonify({"account": account})
 
 
@@ -346,8 +372,17 @@ def admin_monitoring() -> Response | tuple[Response, int]:
     filters = _monitoring_filters(request.args)
     snapshot = get_monitoring_snapshot(filters)
     snapshot["data_readiness"] = get_public_data_readiness()
-    snapshot["engagement"] = get_admin_engagement_summary()
+    if role_allows(_current_admin(), MONITOR_ROLES):
+        snapshot["engagement"] = get_admin_engagement_summary()
     snapshot.pop("audit_rows", None)
+    # The dashboard never needs request metadata or the audit detail payload.
+    snapshot["recent_events"] = [
+        {key: event.get(key) for key in ("id", "action", "username", "entity_label", "created_at")}
+        for event in snapshot.get("recent_events", [])
+    ]
+    if not role_allows(_current_admin(), MONITOR_ROLES):
+        snapshot.pop("recent_events", None)
+        snapshot.pop("top_admins", None)
     return jsonify({"monitoring": snapshot, "filters": filters})
 
 
@@ -362,6 +397,9 @@ def admin_audit() -> Response | tuple[Response, int]:
     total_pages = max(1, (total_items + page_size - 1) // page_size)
     page = min(page, total_pages)
     rows = list_audit_log(filters, limit=page_size, offset=(page - 1) * page_size)
+    for row in rows:
+        row.pop("ip_hash", None)
+        row.pop("user_agent", None)
     return jsonify({
         "rows": rows,
         "filters": filters,
@@ -373,13 +411,13 @@ def admin_audit() -> Response | tuple[Response, int]:
             "pages": build_pagination_items(page, total_pages),
         },
         "options": {
-            "admins": list_admins(),
+            "admins": [{"id": a["id"], "username": a["username"]} for a in list_admins()],
             "actions": [
                 "login_success", "login_failed", "logout", "object_create", "object_update",
                 "object_delete", "map_regenerate", "public_feedback_vote", "public_review_moderated",
                 "public_report_updated", "poll_create", "poll_status_change", "project_activity_create",
                 "project_activity_review", "media_upload", "demo_reseed", "objects_csv_import",
-                "objects_csv_export", "admin_account_create", "admin_account_update", "admin_account_delete",
+                "objects_csv_export", "admin_account_create", "admin_account_update", "admin_account_delete", "admin_sessions_revoked",
             ],
             "entity_types": [
                 "session", "object", "map", "seed", "system", "category", "review",

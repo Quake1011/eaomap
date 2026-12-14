@@ -1,3 +1,5 @@
+import { BrandLoader } from "./BrandLoader";
+import { adminFetch } from "./adminClient";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -80,7 +82,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
+  const response = await adminFetch(path, { ...init, headers, credentials: "same-origin" });
   const text = await response.text();
   let payload: Record<string, any> = {};
   try { payload = text ? JSON.parse(text) as Record<string, any> : {}; } catch { payload = {}; }
@@ -228,7 +230,7 @@ function DepartmentWorkspace({ agencyName }: { agencyName: string }) {
           <div className="department-result-count">{visibleCount} обращений</div>
         </div>
 
-        {loading ? <div className="admin-loading-inline"><SpinnerGap className="spin" size={18} /> Загружаем назначенные обращения</div> : rows.length === 0 ? (
+        {loading ? <BrandLoader label="Загружаем назначенные обращения"/> : rows.length === 0 ? (
           <div className="admin-empty department-empty"><Flag size={24} /><strong>{summary.total ? "По выбранным условиям ничего нет" : "Назначенных обращений пока нет"}</strong><span>{summary.total ? "Измените фильтр района или статуса." : "Когда координатор передаст сообщение, оно появится в этом кабинете."}</span></div>
         ) : (
           <div className="department-list">

@@ -160,7 +160,7 @@ def create_app() -> Flask:
     @app.before_request
     def guard_disabled_feature_routes() -> object | None:
         if not feature_enabled("admin", True) and (
-            request.path.startswith("/admin") or request.path.startswith("/api/admin/")
+            request.path.startswith(("/admin", "/api/admin/", "/api/department/"))
         ):
             return Response(status=404)
         return None

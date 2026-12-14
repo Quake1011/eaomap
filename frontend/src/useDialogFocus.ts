@@ -3,6 +3,8 @@ import type { RefObject } from "react";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
+  "summary",
+  "video[controls]",
   "button:not([disabled]):not([data-dialog-backdrop])",
   "input:not([disabled]):not([type=\"hidden\"])",
   "select:not([disabled])",

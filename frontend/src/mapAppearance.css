@@ -64,67 +64,62 @@
 .nav-popover .map-options button {flex-direction:column}
 
 /* Keep the night palette on the public map, including its dialogs. */
-.atlas[data-theme=dark] {
-  color-scheme:dark;--surface:#152338;--surface-soft:#192a42;--surface-muted:#233752;
-  --text:#edf5ff;--text-soft:#c5d5eb;--text-muted:#a8bdd9;--text-faint:#90a9cc;
-  --ink:#eff5ff;--brand-deep:#e5efff;--blue:#94c2ff;--brand:#94c2ff;--brand-soft:#263f61;
-  --brand-hover:#335bb1;--accent-fill:#345fc0;--line:#31455f;--line-strong:#587090;
-  --float:0 2px 10px #020e2466,0 0 0 1px #89b3ee36;
-  background:#0d192a;
+html[data-theme=dark] .atlas {
+  --ink:#eff5ff;--blue:var(--brand);--float:0 2px 10px #020e2466,0 0 0 1px #89b3ee36;
+  background:var(--page);
 }
-.atlas[data-theme=dark] :is(.map-target,.ol-viewport) {background:#0d192a}
-.atlas[data-theme=dark] .region-base {filter:invert(1) hue-rotate(208deg) saturate(.34) brightness(1.25);opacity:.69}
-.atlas[data-theme=dark][data-base=mono] .region-base {filter:invert(1) grayscale(1) brightness(1.6)}
-.atlas[data-theme=dark] .party-logo {background:white;padding:4px;border-radius:5px}
-.atlas[data-theme=dark] :is(.atlas-header,.nav-popover,.map-controls,.layer-toggle,.category-strip,.category-hint,
+html[data-theme=dark] .atlas :is(.map-target,.ol-viewport) {background:#0d192a}
+html[data-theme=dark] .atlas .region-base {filter:invert(1) hue-rotate(208deg) saturate(.34) brightness(1.25);opacity:.69}
+html[data-theme=dark] .atlas[data-base=mono] .region-base {filter:invert(1) grayscale(1) brightness(1.6)}
+html[data-theme=dark] .atlas :is(.atlas-header,.nav-popover,.map-controls,.layer-toggle,.category-strip,.category-hint,
   .status-rail,.status-choice,.marker-preview,.map-cluster-picker,.map-guide,.detail-panel,.detail-topline,
   .filter-dialog,.participation-dialog,.demo-on-map,.no-map-results,.open-catalog,.map-credit),
-.atlas[data-theme=dark].catalog-open:not(.showing-project) .catalog {
+html[data-theme=dark] .atlas.catalog-open:not(.showing-project) .catalog {
   background:var(--surface);color:var(--ink);border-color:var(--line);box-shadow:var(--float);
 }
-.atlas[data-theme=dark] :is(.catalog-search,.district-choice,.all-filters,.filter-content select,.report-object-button,
+html[data-theme=dark] .atlas :is(.catalog-search,.district-choice,.all-filters,.filter-content select,.report-object-button,
   .object-discussion textarea,.reaction-row button:not([aria-pressed=true]),.participation-form input,
   .participation-form select,.participation-form textarea,.participation-secondary,.map-cluster-picker-list button) {
   background:var(--surface-soft);border-color:var(--line-strong);color:var(--ink);
 }
-.atlas[data-theme=dark] :is(.object-row,.detail-topline,.detail-field,.object-discussion article,.participation-tabs) {border-color:var(--line)}
-.atlas[data-theme=dark] :is(.atlas-brand span,.atlas-brand small,.atlas-header nav a,.atlas-header nav button,.sample-note,
+html[data-theme=dark] .atlas :is(.object-row,.detail-topline,.detail-field,.object-discussion article,.participation-tabs) {border-color:var(--line)}
+html[data-theme=dark] .atlas :is(.atlas-brand span,.atlas-brand small,.atlas-header nav a,.atlas-header nav button,.sample-note,
   .status-rail button,.status-rail button b,.catalog-order button,.object-row-copy small,.category-strip .empty-category span,
   .category-hint span,.marker-preview>span,.icon-button,.filter-content .map-facet-label,.filter-content .advanced-filter,
   .project-paging,.demo-label,.detail-field span,.detail-metrics span,.detail-description,.detail-title-wrap p,
   .object-discussion small,.object-discussion time,.map-guide p,.guide-topics button,.map-cluster-picker span,
   .participation-dialog p,.participation-form label,.participation-dialog small,.participation-tabs button) {color:var(--text-soft)}
-.atlas[data-theme=dark] .catalog-search input::placeholder {color:var(--text-muted)}
-.atlas[data-theme=dark] :is(.object-row-copy strong,.detail-field strong,.detail-metrics strong,.map-cluster-picker strong,
+html[data-theme=dark] .atlas .catalog-search input::placeholder {color:var(--text-muted)}
+html[data-theme=dark] .atlas :is(.object-row-copy strong,.detail-field strong,.detail-metrics strong,.map-cluster-picker strong,
   .participation-dialog h2,.participation-dialog h3,.atlas-brand,.category-strip span) {color:var(--ink)}
-.atlas[data-theme=dark] :is(.object-row:hover,.map-guide header button:hover,.guide-topics button:hover,
+html[data-theme=dark] .atlas :is(.object-row:hover,.map-guide header button:hover,.guide-topics button:hover,
   .category-strip button:hover,.category-strip button[aria-pressed=true],.atlas-header nav .nav-popover>a:hover,
   .status-rail button:hover,.object-discussion .own-review,.map-cluster-picker-list button:hover) {background:var(--surface-muted)}
-.atlas[data-theme=dark] :is(.status-rail button[aria-pressed=true],.show-results,.mobile-map-return,.guide-action,.retry-map,
+html[data-theme=dark] .atlas :is(.status-rail button[aria-pressed=true],.show-results,.mobile-map-return,.guide-action,.retry-map,
   .object-discussion .post-comment:enabled,.reaction-row [aria-pressed=true],.participation-primary:enabled) {background:var(--accent-fill);color:white}
-.atlas[data-theme=dark] .status-rail button[aria-pressed=true] b {color:white}
-.atlas[data-theme=dark] :is(.category-badge svg,.category-strip svg,.status-rail button[aria-pressed=false] svg,.nav-engage svg,.nav-results svg) {filter:brightness(1.55) saturate(.84)}
-.atlas[data-theme=dark] .review-status.pending,.atlas[data-theme=dark] .catalog-note {color:#ffcb77}
-.atlas[data-theme=dark] .review-status.approved {color:#7de3bd}
-.atlas[data-theme=dark] :is(.review-status.rejected,.object-discussion [role=alert],.inline-error) {color:#ff9eae}
-.atlas[data-theme=dark] :is(.map-options button[aria-pressed=true],.guide-topics button[aria-pressed=true],.nav-current) {color:var(--blue)}
-.atlas[data-theme=dark] :is(.atlas-header,.detail-topline) {box-shadow:none}
-.atlas[data-theme=dark] :is(.advanced-filter-toggle,.visitor-consent,.visitor-consent-actions button,
+html[data-theme=dark] .atlas .status-rail button[aria-pressed=true] b {color:white}
+html[data-theme=dark] .atlas :is(.category-badge svg,.category-strip svg,.status-rail button[aria-pressed=false] svg,.nav-engage svg,.nav-results svg) {filter:brightness(1.55) saturate(.84)}
+html[data-theme=dark] .atlas .review-status.pending,html[data-theme=dark] .atlas .catalog-note {color:#ffcb77}
+html[data-theme=dark] .atlas .review-status.approved {color:#7de3bd}
+html[data-theme=dark] .atlas :is(.review-status.rejected,.object-discussion [role=alert],.inline-error) {color:#ff9eae}
+html[data-theme=dark] .atlas :is(.map-options button[aria-pressed=true],.guide-topics button[aria-pressed=true],.nav-current) {color:var(--blue)}
+html[data-theme=dark] .atlas :is(.atlas-header,.detail-topline) {box-shadow:none}
+html[data-theme=dark] .atlas :is(.advanced-filter-toggle,.visitor-consent,.visitor-consent-actions button,
   .participation-idea-form,.participation-poll,.participation-check,.participation-status-card,.participation-idea,
   .participation-privacy-note,.participation-receipt code,.participation-unverified-note,.participation-options label,
   .participation-idea-confirmation,.participation-empty.is-error,.nav-more button:hover) {
   color:var(--text);background:var(--surface-soft);border-color:var(--line);
 }
-.atlas[data-theme=dark] :is(.participation-options label.is-selected,.participation-options label:hover,
+html[data-theme=dark] .atlas :is(.participation-options label.is-selected,.participation-options label:hover,
   .participation-primary:disabled,.participation-tabs button,.visitor-consent-actions button:hover,.nav-more>button:hover) {
   background:var(--surface-muted);color:var(--text-soft);
 }
-.atlas[data-theme=dark] :is(.participation-tabs button.is-active,.advanced-filter-toggle>b,.all-filters>b) {
+html[data-theme=dark] .atlas :is(.participation-tabs button.is-active,.advanced-filter-toggle>b,.all-filters>b) {
   background:var(--accent-fill);color:white;
 }
-.atlas[data-theme=dark] :is(.participation-privacy-note span,.visitor-consent p,.participation-options label>span,
+html[data-theme=dark] .atlas :is(.participation-privacy-note span,.visitor-consent p,.participation-options label>span,
   .participation-check span,.participation-status-card>div span,.participation-receipt-copy-status) {color:var(--text-soft)}
-.atlas[data-theme=dark] :is(.visitor-consent .visitor-consent-more,.participation-privacy-note a) {color:var(--blue)}
+html[data-theme=dark] .atlas :is(.visitor-consent .visitor-consent-more,.participation-privacy-note a) {color:var(--blue)}
 .atlas:has(.map-cluster-picker) .layer-key {display:none}
 .atlas .map-cluster-picker {grid-template-rows:auto minmax(0,1fr)}
 .atlas .map-cluster-picker-list>button :is(strong,.map-cluster-item-meta) {white-space:normal;overflow-wrap:anywhere}
@@ -155,7 +150,7 @@
   .atlas .layers-shade {align-items:end;padding:0}
   .layers-panel {width:100%;max-height:calc(100dvh - env(safe-area-inset-top) - 12px);border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom)}
   .atlas.catalog-open .layer-key,.atlas.showing-project .ol-scale-line {display:none}
-  .atlas[data-theme=dark] .open-catalog {background:var(--accent-fill);color:white}
+  html[data-theme=dark] .atlas .open-catalog {background:var(--accent-fill);color:white}
   .atlas .layer-key {top:calc(var(--header) + 66px);min-height:36px}
   .atlas .demo-on-map {font-size:11px;padding:5px 8px}
   .atlas:has(.layer-key) .demo-on-map {top:calc(var(--header) + 110px)}

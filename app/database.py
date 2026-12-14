@@ -366,6 +366,15 @@ def initialize_database() -> None:
         _ensure_feedback_vote_columns(connection)
         _ensure_admin_role_column(connection)
         _ensure_admin_role_values(connection)
+        connection.executescript("""
+            CREATE TABLE IF NOT EXISTS admin_sessions (
+                token_hash TEXT PRIMARY KEY,
+                admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+                created_at INTEGER NOT NULL,
+                last_seen INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_admin_session_owner ON admin_sessions(admin_id);
+        """)
         from app.civic_data import initialize_civic_schema
 
         initialize_civic_schema(connection)
@@ -562,15 +571,12 @@ def _seed_categories(connection: sqlite3.Connection) -> None:
 
 
 def _seed_admin_accounts(connection: sqlite3.Connection) -> None:
+    # Bootstrap only a new database. Deleted bootstrap users must stay deleted.
+    if connection.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
+        return
     now = utc_now_iso()
     for username, password, role in DEFAULT_ADMIN_ACCOUNTS:
         if not username:
-            continue
-        existing = connection.execute(
-            "SELECT id FROM admins WHERE username = ?",
-            (username,),
-        ).fetchone()
-        if existing:
             continue
         connection.execute(
             """
@@ -1407,18 +1413,32 @@ def get_admin_by_username(username: str) -> dict[str, object] | None:
     }
 
 
-def get_admin(admin_id: int) -> dict[str, object] | None:
-    with db_cursor() as connection:
+SESSION_MAX_SECONDS = 8 * 3600
+SESSION_IDLE_SECONDS = 30 * 60
+
+
+def get_admin(admin_id: int, token_hash: str, touch: bool = True) -> dict[str, object] | None:
+    now = int(datetime.now(UTC).timestamp())
+    with db_cursor(commit=True) as connection:
         row = connection.execute(
-            "SELECT id, username, role, agency_name FROM admins WHERE id = ?",
-            (admin_id,),
+            """SELECT a.id, a.username, a.role, a.agency_name, s.last_seen
+               FROM admins a JOIN admin_sessions s ON s.admin_id = a.id
+               WHERE a.id = ? AND s.token_hash = ? AND s.created_at > ? AND s.last_seen > ?""",
+            (admin_id, token_hash, now - SESSION_MAX_SECONDS, now - SESSION_IDLE_SECONDS),
         ).fetchone()
+        if touch and row and row["last_seen"] < now - 30:
+            connection.execute("UPDATE admin_sessions SET last_seen=? WHERE token_hash=?", (now, token_hash))
     return {
         "id": int(row["id"]),
         "username": row["username"],
         "role": row["role"] if "role" in row.keys() else "admin",
         "agency_name": str(row["agency_name"] or "") if "agency_name" in row.keys() else "",
     } if row else None
+
+
+def revoke_admin_session(token_hash: str) -> None:
+    with db_cursor(commit=True) as connection:
+        connection.execute("DELETE FROM admin_sessions WHERE token_hash = ?", (token_hash,))
 
 
 def list_categories() -> list[str]:
@@ -1574,12 +1594,30 @@ def delete_category(name: str) -> dict[str, object]:
         }
 
 
-def list_admins() -> list[dict[str, object]]:
+def list_admins(include_sessions: bool = False) -> list[dict[str, object]]:
     with db_cursor() as connection:
         rows = connection.execute(
             "SELECT id, username, role, agency_name, created_at FROM admins ORDER BY username COLLATE NOCASE ASC"
         ).fetchall()
-    return [dict(row) for row in rows]
+        if not include_sessions:
+            return [dict(row) for row in rows]
+        now = int(datetime.now(UTC).timestamp())
+        counts = dict(connection.execute(
+            """SELECT admin_id, count(*) FROM admin_sessions
+               WHERE created_at > ? AND last_seen > ? GROUP BY admin_id""",
+            (now - SESSION_MAX_SECONDS, now - SESSION_IDLE_SECONDS),
+        ))
+        return [dict(row, active_sessions=counts.get(row["id"], 0)) for row in rows]
+
+
+def revoke_account_sessions(admin_id: int) -> dict[str, object] | None:
+    with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute("SELECT username FROM admins WHERE id=?", (admin_id,)).fetchone()
+        if not row:
+            return None
+        connection.execute("DELETE FROM admin_sessions WHERE admin_id=?", (admin_id,))
+        return {"username": row["username"]}
 
 
 def _validate_admin_account(
@@ -1686,6 +1724,8 @@ def update_admin_account(
             values.append(generate_password_hash(clean_password))
         values.append(admin_id)
         connection.execute(f"UPDATE admins SET {', '.join(updates)} WHERE id = ?", values)
+        if clean_password is not None or previous_role != next_role or next_agency_name != row["agency_name"]:
+            connection.execute("DELETE FROM admin_sessions WHERE admin_id = ?", (admin_id,))
         result = connection.execute(
             "SELECT id, username, role, agency_name, created_at FROM admins WHERE id = ?", (admin_id,)
         ).fetchone()
@@ -1708,12 +1748,27 @@ def delete_admin_account(admin_id: int) -> dict[str, object]:
     return dict(row)
 
 
-def verify_admin_credentials(username: str, password: str) -> dict[str, object] | None:
+def verify_admin_credentials(username: str, password: str, token_hash: str) -> dict[str, object] | None:
     admin = get_admin_by_username(username)
     if not admin:
         return None
     if not check_password_hash(str(admin["password_hash"]), password):
         return None
+    now = int(datetime.now(UTC).timestamp())
+    with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "DELETE FROM admin_sessions WHERE created_at <= ? OR last_seen <= ?",
+            (now - SESSION_MAX_SECONDS, now - SESSION_IDLE_SECONDS),
+        )
+        # A concurrent password reset must not resurrect access.
+        inserted = connection.execute(
+            """INSERT INTO admin_sessions (token_hash, admin_id, created_at, last_seen)
+               SELECT ?, id, ?, ? FROM admins WHERE id = ? AND password_hash = ? AND role = ?""",
+            (token_hash, now, now, admin["id"], admin["password_hash"], admin["role"]),
+        )
+        if not inserted.rowcount:
+            return None
     return {
         "id": int(admin["id"]),
         "username": str(admin["username"]),
