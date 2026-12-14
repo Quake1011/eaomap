@@ -23,7 +23,7 @@ export function uniqueCategoryLabels(values: Array<string | null | undefined>): 
 
 export function statusGroupFor(status: string): StatusGroup {
   const value = String(status || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("ru");
-  if (value.includes("заверш") || value.includes("готов") || value.includes("выполн") || value.includes("сдан")) return "done";
+  if (/^(реализован[аоы]?|введ[её]н[аоы]? в эксплуатацию)$/u.test(value) || value.includes("заверш") || value.includes("готов") || value.includes("выполн") || value.includes("сдан")) return "done";
   if (value.includes("пауза") || value.includes("приостанов") || value.includes("остановлен")) return "paused";
   if (value.includes("работ") || value.includes("стро") || value.includes("реализ") || value.includes("исполня")) return "active";
   return "planned";

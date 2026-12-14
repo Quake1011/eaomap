@@ -1,18 +1,6 @@
+import { AtlasMark } from "./AtlasMark";
 import { useCallback, useEffect, useState } from "react";
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  Buildings,
-  ChartLineUp,
-  ChatCircleDots,
-  CheckCircle,
-  ClipboardText,
-  Flag,
-  HandHeart,
-  Lightbulb,
-  Megaphone,
-  UsersThree,
-} from "@phosphor-icons/react";
+import { ArrowLeft, ArrowUpRight } from "@phosphor-icons/react";
 import { fetchPublicProjectResults } from "./api";
 import type { AnnualProjectResult, PublicProjectResults } from "./api";
 import VisitorConsent from "./VisitorConsent";
@@ -20,10 +8,10 @@ import "./public-results.css";
 
 type ActivityKind = "publication" | "volunteer_training" | "partner_support";
 
-const activityLabels: Record<ActivityKind, { label: string; unit: string; icon: typeof Megaphone }> = {
-  publication: { label: "Публикации о проекте", unit: "публикаций", icon: Megaphone },
-  volunteer_training: { label: "Обученные волонтёры", unit: "участников", icon: UsersThree },
-  partner_support: { label: "Партнёры проекта", unit: "партнёров", icon: HandHeart },
+const activityLabels: Record<ActivityKind, { label: string; unit: string }> = {
+  publication: { label: "Публикации о проекте", unit: "публикаций" },
+  volunteer_training: { label: "Обученные волонтёры", unit: "участников" },
+  partner_support: { label: "Партнёры проекта", unit: "партнёров" },
 };
 
 function readAnnualYear(): number {
@@ -68,7 +56,7 @@ function PublicResults() {
   }, []);
 
   useEffect(() => {
-    document.title = "Результаты проекта · Карта развития ЕАО";
+    document.title = "Результаты · Карта проектов ЕАО";
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
@@ -80,7 +68,7 @@ function PublicResults() {
   const annualRows = data?.annual || [];
   const annual = annualRows.find((item) => item.year === annualYear) || annualRows[annualRows.length - 1];
   const hasAnnualRecords = annualRows.some((item) => (
-    item.verified_objects > 0 || item.reports_received > 0 || item.approved_reviews > 0
+    item.verified_objects > 0 || item.confirmed_inspections > 0 || item.reports_received > 0 || item.approved_reviews > 0
     || item.published_ideas > 0 || item.idea_votes > 0
     || Object.values(item.activities || {}).some((value) => value > 0)
   ));
@@ -95,57 +83,37 @@ function PublicResults() {
   return (
     <main className="public-results-page">
       <header className="public-results-header">
-        <a className="public-results-brand" href="/" aria-label="Вернуться к карте развития ЕАО">
-          <span><Buildings size={20} weight="fill" /></span>
-          <strong>ЕАО <small>Карта развития</small></strong>
+        <a className="public-results-brand" href="/" aria-label="Вернуться к карте проектов ЕАО">
+          <AtlasMark/>
+          <strong>Карта проектов ЕАО</strong>
         </a>
         <a className="public-results-back" href="/"><ArrowLeft size={16} /> На карту</a>
       </header>
-      <VisitorConsent layout="inline" />
 
-      <section className="public-results-hero">
-        <div className="public-results-hero-copy">
-          <span className="public-results-eyebrow"><ChartLineUp size={15} /> Открытые показатели</span>
-          <h1>Результаты, которые можно проверить</h1>
-          <p>Показываем состояние реестра, обратной связи и подтверждённых активностей проекта. Счётчики обновляются по данным системы.</p>
-        </div>
-        <a className="public-results-cta" href="/">Изучить объекты на карте <ArrowUpRight size={16} /></a>
-      </section>
+      <h1>Результаты проектов ЕАО</h1>
 
       {error && <div className="public-results-error" role="alert"><span>{error}</span><button type="button" onClick={() => void load()}>Повторить</button></div>}
 
       {loading && !data ? (
-        <section className="public-results-skeleton" aria-label="Загружаем показатели"><span /><span /><span /><span /></section>
+        <p role="status">Загружаем результаты…</p>
       ) : data ? (
         <>
-          <section className="public-results-registry" aria-labelledby="registry-title">
-            <div className="public-results-registry-main">
-              <div className="public-results-section-label"><ClipboardText size={17} /> Реестр объектов</div>
-              <div className="public-results-registry-value"><strong>{formatNumber(data.objects.verified_with_photos)}</strong><span>источник подтверждён, координаты проверены, фотография добавлена</span></div>
-              <ProgressLine label="Объекты с фото на карте" value={data.objects.verified_with_photos} target={data.objects.target} unit="объектов" />
-            </div>
-            <div className="public-results-registry-side">
-              <div><strong>{formatNumber(data.objects.categories)}</strong><span>из {formatNumber(data.objects.category_target)} категорий</span></div>
-              <div className="public-results-localities">
-                <ProgressLine label="Проверенная геопривязка" value={data.objects.verified_with_coordinates} target={data.objects.target} unit="объектов" />
-              </div>
-              <div className="public-results-localities">
-                <ProgressLine label="Охват территории" value={data.objects.localities_covered} target={data.objects.localities_target} unit="населённых пунктов" />
-              </div>
-              <div className="public-results-data-note">
-                <CheckCircle size={18} />
-                  <p>В цель входят только записи с подтверждённым источником, точными координатами и фотографией. Приблизительные точки и демо-материалы не учитываются.</p>
-              </div>
-              {data.objects.demo_records > 0 && <small className="public-results-demo-note">Демонстрационные записи: {formatNumber(data.objects.demo_records)}. Они не входят в показатель.</small>}
-            </div>
+          <section aria-labelledby="registry-title">
+            <h2 id="registry-title">Проекты на карте</h2>
+            {data.objects.verified_with_coordinates === 0 && <p>Пока нет проектов с подтверждённым источником и проверенными координатами.</p>}
+            {data.objects.demo_records > 0 && <p>Демонстрационные записи ({formatNumber(data.objects.demo_records)}) в отчёт не входят.</p>}
+            <details open={data.objects.verified_with_coordinates > 0}>
+              <summary>Показатели реестра</summary>
+              <ProgressLine label="С проверенными координатами" value={data.objects.verified_with_coordinates} target={data.objects.target} unit="объектов" />
+              <ProgressLine label="С проверенными координатами и фото" value={data.objects.verified_with_photos} target={data.objects.target} unit="объектов" />
+              <ProgressLine label="Населённые пункты" value={data.objects.localities_covered} target={data.objects.localities_target} unit="" />
+              <ProgressLine label="Направления" value={data.objects.categories} target={data.objects.category_target} unit="" />
+            </details>
           </section>
 
-          <section className="public-results-annual" aria-labelledby="annual-title">
+          {hasAnnualRecords && <section className="public-results-annual" aria-labelledby="annual-title">
             <div className="public-results-annual-heading">
-              <div className="public-results-section-heading">
-                <div><span>Ежегодный обзор</span><h2 id="annual-title">Прозрачность развития</h2></div>
-                <span className="public-results-source-label">2020–2026 · данные с подтверждёнными источниками</span>
-              </div>
+              <h2 id="annual-title">Проекты и обращения по годам</h2>
               <label className="public-results-year-select">Отчётный год
                 <select value={annual?.year ?? annualYear} onChange={(event) => chooseAnnualYear(Number(event.target.value))}>
                   {annualRows.map((item) => <option key={item.year} value={item.year}>{item.year}</option>)}
@@ -161,26 +129,10 @@ function PublicResults() {
                 <article><span>Идеи жителей</span><strong>{formatNumber(annual.published_ideas)}</strong><small>{formatNumber(annual.idea_votes)} голосов поддержки</small></article>
               </div>
 
-              <div className="public-results-annual-activity">
-                <div className="public-results-annual-activity-heading">
-                  <strong>Работа вокруг проекта</strong>
-                  <span>Подтверждённые записи за {annual.year} год</span>
-                </div>
-                <div className="public-results-annual-activity-grid">
-                  {(Object.entries(activityLabels) as Array<[ActivityKind, typeof activityLabels[ActivityKind]]>).map(([kind, item]) => {
-                    const Icon = item.icon;
-                    const value = annual.activities?.[kind] || 0;
-                    return (
-                      <article className="public-results-annual-activity-card" key={kind}>
-                        <span className="public-results-annual-activity-icon"><Icon size={17} /></span>
-                        <div><strong>{value > 0 ? formatNumber(value) : "—"}</strong><span>{item.label}</span>{value > 0 && <small>{item.unit}</small>}</div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {!hasAnnualRecords && <p className="public-results-annual-empty">За 2020–2026 годы пока нет внесённых подтверждённых показателей. Демонстрационные записи в отчёт не включены.</p>}
+              {Object.entries(activityLabels).map(([key, item]) => {
+                const value = annual.activities?.[key as ActivityKind] || 0;
+                return value > 0 ? <p key={key}>{item.label} — {formatNumber(value)}</p> : null;
+              })}
 
               <div className="public-results-annual-table-wrap" role="region" aria-label="Годовая динамика показателей" tabIndex={0}>
                 <table className="public-results-annual-table">
@@ -205,92 +157,42 @@ function PublicResults() {
                   </tbody>
                 </table>
               </div>
-              <p className="public-results-annual-note">Объекты сгруппированы по году реализации; завершённость отражает их текущий статус. Сообщения, отзывы, идеи и голоса сгруппированы по дате поступления. В колонке «Проверки» учитываются только отчёты, подтверждённые координатором; для активности показаны публикации, обученные волонтёры и уникальные партнёры. Тире означает отсутствие подтверждённых записей. Идеи публикуются после модерации и не являются официальным решением о благоустройстве.</p>
+              <p>Проекты сгруппированы по году реализации, обращения и отзывы — по дате поступления. Тире означает, что подтверждённых данных нет.</p>
             </>}
+          </section>}
+
+          <section aria-labelledby="participation-title">
+            <h2 id="participation-title">Участие жителей</h2>
+            <details open={Boolean(published || reports?.received || data.participation.public_inspections.confirmed || data.participation.polls.open || data.participation.polls.votes || data.participation.ideas.published)}>
+              <summary>Отзывы, обращения и голосования</summary>
+              <ProgressLine label="Опубликованные отзывы" value={published} target={reviewsTarget} unit="" />
+              {published > 0 && <p>Средняя оценка — {data.participation.reviews.average_rating.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} из 5</p>}
+              <ProgressLine label="Сообщения о проблемах" value={reports?.received ?? 0} target={reports?.target ?? 50} unit="" />
+              {Boolean(reports?.received) && <p>На рассмотрении — {formatNumber(reports?.pending ?? 0)}, решено — {formatNumber(reports?.resolved ?? 0)}</p>}
+              <ProgressLine label="Подтверждённые проверки" value={data.participation.public_inspections.confirmed} target={data.participation.public_inspections.target} unit="" />
+              <p>Открытых опросов — {formatNumber(data.participation.polls.open)}, голосов — {formatNumber(data.participation.polls.votes)}</p>
+              <p>Опубликовано идей — {formatNumber(data.participation.ideas.published)}, на голосовании — {formatNumber(data.participation.ideas.open)}, голосов — {formatNumber(data.participation.ideas.votes)}</p>
+            </details>
+            <details open={Object.values(data.confirmed_activities.counts).some(count => count > 0)}>
+              <summary>События и публикации</summary>
+              {Object.entries(activityLabels).map(([kind, item]) => (
+                <ProgressLine key={kind} label={item.label} value={data.confirmed_activities.counts[kind] || 0} target={data.confirmed_activities.targets[kind] || 0} unit={item.unit} />
+              ))}
+            </details>
           </section>
 
-          <section className="public-results-section" aria-labelledby="participation-title">
-            <div className="public-results-section-heading"><div><span>Обратная связь</span><h2 id="participation-title">Участие жителей</h2></div><a href="/">Открыть карту <ArrowUpRight size={14} /></a></div>
-            <div className="public-results-feedback-grid">
-              <article className="public-results-metric">
-                <div className="public-results-metric-icon"><ChatCircleDots size={19} /></div>
-                <span>Опубликованные отзывы</span>
-                <strong>{formatNumber(published)} <small>из {formatNumber(reviewsTarget)}</small></strong>
-                <ProgressLine label="Отзывы жителей" value={published} target={reviewsTarget} unit="отзывов" />
-                {published > 0 && <small className="public-results-rating">Средняя оценка {data.participation.reviews.average_rating.toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} из 5</small>}
-              </article>
-              <article className="public-results-metric">
-                <div className="public-results-metric-icon"><ClipboardText size={19} /></div>
-                <span>Сообщения общественного контроля</span>
-                <strong>{formatNumber(reports?.received ?? 0)} <small>из {formatNumber(reports?.target ?? 50)}</small></strong>
-                <ProgressLine label="Сообщения о проблемах" value={reports?.received ?? 0} target={reports?.target ?? 50} unit="сообщений" />
-                <small className="public-results-status-line">На рассмотрении {formatNumber(reports?.pending ?? 0)} · решено {formatNumber(reports?.resolved ?? 0)}</small>
-              </article>
-              <article className="public-results-metric">
-                <div className="public-results-metric-icon"><Flag size={19} /></div>
-                <span>Подтверждённые общественные проверки</span>
-                <strong>{formatNumber(data.participation.public_inspections.confirmed)} <small>из {formatNumber(data.participation.public_inspections.target)}</small></strong>
-                <ProgressLine label="Завершённые проверки" value={data.participation.public_inspections.confirmed} target={data.participation.public_inspections.target} unit="проверок" />
-                <small className="public-results-status-line">В показатель входят только отчёты, принятые координатором.</small>
-              </article>
-              <article className="public-results-metric">
-                <div className="public-results-metric-icon"><UsersThree size={19} /></div>
-                <span>Голосования</span>
-                <strong>{formatNumber(data.participation.polls.votes)} <small>голосов</small></strong>
-                <small className="public-results-status-line">Открыто опросов: {formatNumber(data.participation.polls.open)}</small>
-              </article>
-              <article className="public-results-metric">
-                <div className="public-results-metric-icon"><Lightbulb size={19} /></div>
-                <span>Идеи для благоустройства</span>
-                <strong>{formatNumber(data.participation.ideas.published)} <small>опубликовано</small></strong>
-                <small className="public-results-status-line">Открыто голосований: {formatNumber(data.participation.ideas.open)} · голосов: {formatNumber(data.participation.ideas.votes)}</small>
-              </article>
-            </div>
-          </section>
-
-          <section className="public-results-section" aria-labelledby="project-activities-title">
-            <div className="public-results-section-heading"><div><span>Подтверждённые события</span><h2 id="project-activities-title">Работа вокруг проекта</h2></div><span className="public-results-source-label">Учитываются записи с подтверждением</span></div>
-            <div className="public-results-activity-grid">
-              {(Object.entries(activityLabels) as Array<[ActivityKind, typeof activityLabels[ActivityKind]]>).map(([kind, item]) => {
-                const Icon = item.icon;
-                const value = data.confirmed_activities.counts[kind] || 0;
-                const target = data.confirmed_activities.targets[kind] || 0;
-                return (
-                  <article className="public-results-activity" key={kind}>
-                    <span className="public-results-activity-icon"><Icon size={19} /></span>
-                    <div><strong>{formatNumber(value)}</strong><span>{item.label}</span></div>
-                    <ProgressLine label={item.label} value={value} target={target} unit={item.unit} />
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="public-results-audience" aria-label="Посещения платформы">
-            <div>
-              <span>Охват платформы</span>
-              <h2>{formatNumber(data.participation.unique_visitors_opt_in)} уникальных посетителей</h2>
-              <div
-                className="public-results-audience-progress"
-                role="progressbar"
-                aria-label="Добровольно учтённые посетители относительно цели проекта"
-                aria-valuemin={0}
-                aria-valuemax={data.participation.visitor_goal.target}
-                aria-valuenow={Math.min(data.participation.unique_visitors_opt_in, data.participation.visitor_goal.target)}
-              >
-                <span style={{ transform: `scaleX(${Math.min(100, Math.round(data.participation.unique_visitors_opt_in * 100 / Math.max(1, data.participation.visitor_goal.target))) / 100})` }} />
-              </div>
-              <p>
-                Цель — {formatNumber(data.participation.visitor_goal.target)} к 31 декабря 2026 года. Учтены только браузеры с согласием на анонимный подсчёт. Значение цели взято из раздела «Цель» опубликованной заявки-победителя; в описании заявки встречаются другие ориентиры.
-                {" "}<a href={data.participation.visitor_goal.source_url} target="_blank" rel="noreferrer">Источник цели <ArrowUpRight size={13} /></a>
-              </p>
-            </div>
-            <a href="/privacy">Как учитываются данные <ArrowUpRight size={15} /></a>
+          <section aria-labelledby="visits-title">
+            <h2 id="visits-title">Посещаемость</h2>
+            <ProgressLine label="Уникальные посетители" value={data.participation.unique_visitors_opt_in} target={data.participation.visitor_goal.target} unit="" />
+            <p>Считаем только браузеры, в которых разрешён анонимный учёт.{" "}
+              <a href={data.participation.visitor_goal.source_url} target="_blank" rel="noreferrer">Цель на 2026 год <ArrowUpRight size={14} /></a>
+            </p>
           </section>
         </>
       ) : null}
 
-      <footer className="public-results-footer"><span>Карта развития ЕАО</span><a href="/privacy">Информация о данных</a><a href="/">Открыть интерактивную карту</a></footer>
+      <VisitorConsent layout="inline" />
+      <footer className="public-results-footer"><span>Карта проектов ЕАО</span><a href="/privacy">Информация о данных</a><a href="/">На карту</a></footer>
     </main>
   );
 }

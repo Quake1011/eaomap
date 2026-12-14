@@ -10,3 +10,4 @@ output/*.log
 /output/screenshots/
 frontend/node_modules/
 frontend/.vite/
+/server.*.log

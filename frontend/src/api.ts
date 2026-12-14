@@ -252,7 +252,8 @@ export async function sendFeedback(id: number, vote: "like" | "dislike"): Promis
     body: JSON.stringify({ vote }),
   });
   const result = await response.json();
-  if (!response.ok && response.status !== 409 && response.status !== 429) {
+  if ((!response.ok && response.status !== 409 && response.status !== 429)
+      || typeof result?.can_vote !== "boolean" || !Number.isInteger(result.likes) || !Number.isInteger(result.dislikes)) {
     throw new Error(result?.error || "Не удалось отправить оценку");
   }
   return result;

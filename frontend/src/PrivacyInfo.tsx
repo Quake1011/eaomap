@@ -4,7 +4,7 @@ import VisitorConsent from "./VisitorConsent";
 function PrivacyInfo() {
   const resetVisitorChoice = () => {
     try { window.localStorage.removeItem("eao-map-visitor-count-v1"); } catch { /* The next map visit still offers the choice. */ }
-    window.location.assign("/");
+    window.location.reload();
   };
 
   return (
@@ -15,7 +15,7 @@ function PrivacyInfo() {
             <ArrowLeft size={16} /> К карте
           </a>
           <div className="grid gap-3">
-            <span className="text-xs font-semibold uppercase tracking-wide text-brand">Карта развития ЕАО</span>
+            <span className="text-xs font-semibold uppercase tracking-wide text-brand">Карта проектов ЕАО</span>
             <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Как используются данные</h1>
             <p className="max-w-2xl text-base leading-relaxed text-slate-600">
               Здесь описано, что происходит с оценками, голосами и сообщениями, которые жители отправляют через платформу.
@@ -70,11 +70,11 @@ function PrivacyInfo() {
         </section>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button className="inline-flex min-h-10 items-center justify-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark" type="button" onClick={resetVisitorChoice}>Изменить выбор аналитики</button>
+          <button className="inline-flex min-h-10 items-center justify-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark" type="button" onClick={resetVisitorChoice}>Изменить настройки учёта посещений</button>
           <a className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-brand hover:underline" href="/">Вернуться к карте <ArrowLeft size={15} /></a>
         </div>
 
-        <p className="max-w-2xl text-xs leading-relaxed text-slate-500">Демонстрационные карточки на карте не являются подтверждённым официальным реестром проектов. О статусе источников система сообщает отдельно в интерфейсе.</p>
+        <p className="max-w-2xl text-xs leading-relaxed text-slate-500">Демонстрационные записи помечены на карте и исключены из отчёта.</p>
       </div>
     </main>
   );

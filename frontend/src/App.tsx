@@ -1,13 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   ArrowSquareOut,
-  Buildings,
-  ChartLineUp,
+  MapTrifold, List, SortAscending, SortDescending, Info, SidebarSimple,
   ChatCircleDots,
   CaretLeft,
   CaretRight,
   CaretDown,
-  Check,
   Funnel,
   LinkSimple,
   StackSimple,
@@ -15,9 +13,9 @@ import {
   MagnifyingGlass,
   MapPin,
   SlidersHorizontal,
-  Star,
   X,
 } from "@phosphor-icons/react";
+import { AtlasMark } from "./AtlasMark";
 import type { MapLayerVisibility } from "./MapCanvas";
 import { STATUS_GROUPS, normalizeCategoryLabel, statusGroupFor, uniqueCategoryLabels, type StatusGroup } from "./mapPresentation";
 import {
@@ -30,9 +28,9 @@ import {
   type MapObject,
   type MapPhoto,
   type DatasetReadiness,
-  sendObjectReview,
 } from "./api";
 import { getSearchMatchInfo, normalizeSearchText } from "./search";
+import ObjectDiscussion from "./ObjectDiscussion";
 import ParticipationHub from "./ParticipationHub";
 import VisitorConsent from "./VisitorConsent";
 import InstallAppButton from "./InstallAppButton";
@@ -165,7 +163,19 @@ function PhotoComparison({ before, after }: { before: MapPhoto; after: MapPhoto 
   );
 }
 
+function projectsLabel(count: number) {
+  if (count % 100 >= 11 && count % 100 <= 14) return "проектов";
+  const digit = count % 10;
+  return digit === 1 ? "проект" : digit >= 2 && digit <= 4 ? "проекта" : "проектов";
+}
+
 function App() {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const filtersRef = useDialogFocus<HTMLDivElement>(filtersOpen, () => setFiltersOpen(false));
+  const previousProject = useRef<HTMLElement | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
   const [objects, setObjects] = useState<MapObject[]>([]);
   const [categoryCatalog, setCategoryCatalog] = useState<string[]>([]);
   const objectCatalogRef = useRef<HTMLElement | null>(null);
@@ -181,7 +191,7 @@ function App() {
   const initialStatusGroup = initialParams.current.get("status_group") || "";
   const legacyStatus = initialParams.current.get("status") || "";
   const initialStatusGroupValue = STATUS_GROUPS.find(({ key }) => key === initialStatusGroup)?.key
-    || (legacyStatus ? statusGroupFor(legacyStatus) : "");
+    || (legacyStatus ? statusGroupFor(legacyStatus) : initialParams.current.has("status_group") || initialParams.current.has("object") || initialParams.current.has("exact_status") ? "" : "done");
   const initialCategory = initialParams.current.get("category") || "";
   const [category, setCategory] = useState(initialCategory);
   const [statusGroup, setStatusGroupFilter] = useState<StatusGroup | "">(initialStatusGroupValue);
@@ -218,7 +228,7 @@ function App() {
       : "",
   );
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(() => [
-    "locality", "year", "exact_status", "stage", "progress", "verification", "responsible", "supervisor", "customer", "contractor", "source", "tag", "photos", "coordinates",
+    "locality", "exact_status", "stage", "progress", "verification", "responsible", "supervisor", "customer", "contractor", "source", "tag", "photos", "coordinates",
   ].some((key) => Boolean(initialParams.current.get(key))));
   const [visibleObjectLimit, setVisibleObjectLimit] = useState(OBJECT_BATCH_SIZE);
   const [sortDescending, setSortDescending] = useState(false);
@@ -226,12 +236,14 @@ function App() {
   const [detail, setDetail] = useState<MapObject | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
-  const [reviewRating, setReviewRating] = useState(0);
-  const [reviewBody, setReviewBody] = useState("");
-  const [reviewBusy, setReviewBusy] = useState(false);
-  const [reviewMessage, setReviewMessage] = useState("");
   const [participationTab, setParticipationTab] = useState<"polls" | "report" | "status" | null>(null);
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia("(max-width: 760px)").matches);
+  useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 760px)");
+    const onLayoutChange = () => { if (!filtersOpen) setPanelOpen(!mobile.matches); };
+    mobile.addEventListener("change", onLayoutChange);
+    return () => mobile.removeEventListener("change", onLayoutChange);
+  }, [filtersOpen]);
   const [mapLayers, setMapLayers] = useState<MapLayerVisibility>({ base: true, districts: true, settlements: true });
   const [layerMenuOpen, setLayerMenuOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
@@ -265,12 +277,15 @@ function App() {
     const focusSearch = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k") {
         event.preventDefault();
-        document.querySelector<HTMLInputElement>(".global-search input")?.focus();
+        if (document.querySelector('[aria-modal="true"]')) return;
+        setPanelOpen(true);
+        if (selected) closeDetails();
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".catalog-search input")?.focus());
       }
     };
     window.addEventListener("keydown", focusSearch);
     return () => window.removeEventListener("keydown", focusSearch);
-  }, []);
+  }, [selected]);
 
   const districts = useMemo(
     () => [...new Set(objects.map((item) => item.district).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru")),
@@ -333,7 +348,7 @@ function App() {
       const photoCount = item.photos_count !== undefined
         ? Number(item.photos_count)
         : Array.isArray(item.photos)
-          ? item.photos.filter((photo) => Boolean(photo.src)).length
+          ? item.photos.filter((photo) => photo.type !== "video" && Boolean(photo.src) && !photo.src?.startsWith("/api/demo-photo/")).length
           : null;
       if (photoFilter && photoCount === null) return false;
       if (photoFilter === "with" && photoCount !== null && photoCount === 0) return false;
@@ -352,7 +367,7 @@ function App() {
         item.status,
         item.year,
         item.stage,
-        item.description_preview,
+        item.verification_status === "demo" ? "" : item.description_preview,
         item.responsible,
         item.customer,
         item.supervisor,
@@ -374,32 +389,24 @@ function App() {
     progressFilter, responsibleFilter, supervisorFilter, customerFilter, contractorFilter, sourceFilter, tagFilter, photoFilter, coordinateFilter,
   ]);
   const contextualObjects = contextualSearch.objects;
-  const mapFacetObjects = useMemo(() => {
-    const seen = new Set<number>();
-    return contextualObjects.filter((item) => {
-      if (!hasUsableMapPosition(item) || seen.has(item.db_id)) return false;
-      seen.add(item.db_id);
-      return true;
-    });
-  }, [contextualObjects]);
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const item of mapFacetObjects) {
+    for (const item of contextualObjects) {
       if (statusGroup && !hasStatus(item.status, statusGroup)) continue;
       const key = categoryFilterKey(item.category || "");
       counts.set(key, (counts.get(key) || 0) + 1);
     }
     return counts;
-  }, [mapFacetObjects, statusGroup]);
+  }, [contextualObjects, statusGroup]);
   const statusCounts = useMemo(() => {
     const counts = new Map<StatusGroup, number>(STATUS_GROUPS.map(({ key }) => [key, 0]));
-    for (const item of mapFacetObjects) {
+    for (const item of contextualObjects) {
       if (category && categoryFilterKey(item.category || "") !== categoryFilterKey(category)) continue;
       const group = statusGroupFor(item.status);
       counts.set(group, (counts.get(group) || 0) + 1);
     }
     return counts;
-  }, [mapFacetObjects, category]);
+  }, [contextualObjects, category]);
   const filteredObjects = useMemo(() => {
     const normalizedQuery = normalizeSearchText(query);
     return contextualObjects
@@ -415,10 +422,11 @@ function App() {
       })
       .map(({ item }) => item);
   }, [contextualObjects, contextualSearch, query, category, statusGroup, sortDescending]);
+  const total = filteredObjects.length;
   const visibleObjects = filteredObjects.slice(0, visibleObjectLimit);
   const mappedObjectCount = new Set(filteredObjects.filter(hasUsableMapPosition).map((item) => item.db_id)).size;
-  const unplacedCount = objects.filter((item) => !hasUsableMapPosition(item)).length;
-  const photos = detail?.photos?.filter((photo) => Boolean(photo.src)) || [];
+  const unplacedCount = filteredObjects.length - mappedObjectCount;
+  const photos = detail?.photos?.filter((photo) => Boolean(photo.src) && !photo.src?.startsWith("/api/demo-photo/")) || [];
   const beforePhoto = photos.find((photo) => photo.type !== "video" && getPhotoStage(photo.stage)?.tone === "before");
   const afterPhoto = photos.find((photo) => photo.type !== "video" && getPhotoStage(photo.stage)?.tone === "after");
   const currentPhotoStage = getPhotoStage(photos[galleryIndex]?.stage);
@@ -429,22 +437,19 @@ function App() {
   const noteTileError = useCallback(() => setBasemapHasErrors(true), []);
   const skipToCatalog = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
+    closeDetails();
     setPanelOpen(true);
     requestAnimationFrame(() => objectCatalogRef.current?.focus());
   };
 
   const chooseObject = (item: MapObject) => {
-    if (window.matchMedia("(max-width: 760px)").matches) {
-      setPanelOpen(false);
-      setLayerMenuOpen(false);
-    }
+    setLayerMenuOpen(false);
+    setMenuOpen(false);
+    if (!selected) previousProject.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const requestId = detailRequestRef.current + 1;
     detailRequestRef.current = requestId;
     setSelected(item);
     setDetail(item);
-    setReviewRating(0);
-    setReviewBody("");
-    setReviewMessage("");
     setGalleryIndex(0);
     setGalleryOpen(false);
     setShareMessage("");
@@ -472,11 +477,9 @@ function App() {
 
   const closeDetails = () => {
     detailRequestRef.current += 1;
+    requestAnimationFrame(() => previousProject.current?.focus({ preventScroll: true }));
     setSelected(null);
     setDetail(null);
-    setReviewRating(0);
-    setReviewBody("");
-    setReviewMessage("");
     setGalleryOpen(false);
     setShareMessage("");
   };
@@ -488,25 +491,6 @@ function App() {
       setShareMessage("Ссылка скопирована");
     } catch {
       setShareMessage("Скопируйте ссылку из адресной строки");
-    }
-  };
-
-  const submitReview = async () => {
-    if (!selected || reviewBusy || reviewRating < 1 || reviewBody.trim().length < 10) return;
-    const objectId = selected.db_id;
-    const requestId = detailRequestRef.current;
-    setReviewBusy(true);
-    setReviewMessage("");
-    try {
-      const result = await sendObjectReview(objectId, reviewRating, reviewBody.trim());
-      if (detailRequestRef.current === requestId) setReviewMessage(result.message);
-      setReviewBody("");
-      const refreshed = await fetchObjectDetail(objectId);
-      if (detailRequestRef.current === requestId) setDetail(refreshed);
-    } catch (error) {
-      if (detailRequestRef.current === requestId) setReviewMessage(error instanceof Error ? error.message : "Не удалось отправить отзыв");
-    } finally {
-      setReviewBusy(false);
     }
   };
 
@@ -533,14 +517,50 @@ function App() {
     setVisibleObjectLimit(OBJECT_BATCH_SIZE);
   };
   const advancedFilterCount = [
-    localityFilter, yearFilter, exactStatusFilter, stageFilter, progressFilter, verificationFilter, responsibleFilter, supervisorFilter,
+    localityFilter, exactStatusFilter, stageFilter, progressFilter, verificationFilter, responsibleFilter, supervisorFilter,
     customerFilter, contractorFilter, sourceFilter, tagFilter, photoFilter, coordinateFilter,
   ].filter(Boolean).length;
-  const hasFilters = Boolean(query || district || category || statusGroup || advancedFilterCount);
+  const filterCount = advancedFilterCount + Number(Boolean(yearFilter)) + Number(Boolean(district)) + Number(Boolean(category));
+  const hasFilters = Boolean(query || filterCount || statusGroup);
+  const allStatusesCount = [...statusCounts.values()].reduce((sum, count) => sum + count, 0);
+  const chooseStatus = (next: StatusGroup | "") => {
+    if (selected) closeDetails();
+    setStatusGroupFilter(next);
+    if (exactStatusFilter && next && !hasStatus(exactStatusFilter, next)) setExactStatusFilter("");
+  };
+
+  useEffect(() => {
+    if (!selected) return;
+    detailRef.current?.scrollTo(0, 0);
+    detailRef.current?.focus({ preventScroll: true });
+  }, [selected?.db_id]);
+
+  useEffect(() => {
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || galleryOpen || participationTab || filtersOpen || event.defaultPrevented) return;
+      if (menuOpen) setMenuOpen(false);
+      else if (layerMenuOpen) setLayerMenuOpen(false);
+      else if (selected) closeDetails();
+      else if (window.matchMedia("(max-width: 760px)").matches) setPanelOpen(false);
+    };
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element)) return;
+      if (!event.target.closest(".nav-more")) setMenuOpen(false);
+      if (!event.target.closest(".map-tools")) setLayerMenuOpen(false);
+    };
+    window.addEventListener("keydown", dismiss);
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      window.removeEventListener("keydown", dismiss);
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, [menuOpen, layerMenuOpen, selected, participationTab, galleryOpen, filtersOpen]);
 
   useEffect(() => {
     setVisibleObjectLimit(OBJECT_BATCH_SIZE);
+    listRef.current?.scrollTo(0, 0);
   }, [
+    sortDescending,
     query, district, category, statusGroup, localityFilter, yearFilter, exactStatusFilter, stageFilter,
     progressFilter, verificationFilter, responsibleFilter, supervisorFilter, customerFilter, contractorFilter, sourceFilter, tagFilter,
     photoFilter, coordinateFilter,
@@ -553,9 +573,7 @@ function App() {
     if (!Number.isInteger(id) || id <= 0) return;
     const linkedObject = objects.find((item) => item.db_id === id);
     if (!linkedObject) return;
-    setQuery("");
-    setDistrict(linkedObject.district || "");
-    setCategory("");
+    if (!filteredObjects.some((item) => item.db_id === id)) clearFilters();
     chooseObject(linkedObject);
     initialObjectParam.current = "";
   }, [loadState, objects, selected]);
@@ -567,7 +585,7 @@ function App() {
       q: query.trim(),
       district,
       category,
-      status_group: statusGroup,
+      status_group: statusGroup || "all",
       locality: localityFilter,
       year: yearFilter,
       exact_status: exactStatusFilter,
@@ -606,8 +624,18 @@ function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [galleryOpen, photos.length]);
 
+  const statusChoice = (
+    <label className="status-choice">
+      <select value={statusGroup} onChange={event => chooseStatus(event.target.value as StatusGroup | "")} aria-label="Статус проектов">
+        <option value="">Все проекты · {allStatusesCount}</option>
+        {STATUS_GROUPS.map(({ key, label }) => <option value={key} key={key}>{label} · {statusCounts.get(key)}</option>)}
+      </select>
+      <CaretDown size={16}/>
+    </label>
+  );
+
   return (
-    <main className="map-workspace">
+    <main className={`map-workspace atlas${panelOpen ? " catalog-open" : ""}${selected ? " showing-project" : ""}`}>
       <a className="skip-link" href="#object-catalog" onClick={skipToCatalog}>Перейти к списку объектов</a>
       <Suspense fallback={<div className="map-target map-pending" aria-label="Загружаем карту" />}>
         <MapCanvas
@@ -622,106 +650,88 @@ function App() {
         />
       </Suspense>
 
-      <header className="map-topbar">
-        <a className="brand-lockup" href="/" aria-label="Карта развития ЕАО">
-          <span className="brand-mark"><MapPin size={20} weight="fill" /></span>
-          <span className="brand-copy"><strong>ЕАО</strong><small>Карта развития</small></span>
+      <header className="atlas-header">
+        <a className="atlas-brand" href="/">
+          <AtlasMark/>
+          <div><h1>Карта проектов <small>ЕАО</small></h1><span>Еврейская автономная область</span></div>
         </a>
-        <label className="global-search">
-          <MagnifyingGlass size={18} weight="regular" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Поиск по данным карточки"
-            aria-label="Поиск по названию, адресу, описанию, источнику, ответственным и реквизитам"
-          />
-          <kbd>Ctrl K</kbd>
-        </label>
-        <div className="topbar-actions">
-          <span className={"connection-state connection-" + loadState}>
-            <i />
-            {loadState === "ready" ? "Данные загружены" : loadState === "error" ? "Нет связи" : "Загрузка данных"}
-          </span>
-          <InstallAppButton />
-          <a className="results-link" href="/results" aria-label="Открыть результаты проекта" title="Результаты проекта"><ChartLineUp size={17} /><span>Результаты</span></a>
-          <button className="participation-trigger" type="button" onClick={() => setParticipationTab("polls")}><ChatCircleDots size={16} /> <span>Участвовать</span></button>
-          <a className="admin-link" href="/admin" title="Открыть панель управления">
-            <ArrowSquareOut size={16} /> Админка
-          </a>
-        </div>
-      </header>
-
-      <button
-        className={"panel-open-button" + (panelOpen ? " is-hidden" : "")}
-        type="button"
-        onClick={() => { setLayerMenuOpen(false); setPanelOpen(true); }}
-        aria-label="Показать список объектов"
-        aria-expanded={panelOpen}
-      >
-        <ListBullets size={19} />
-        <span>Объекты</span>
-        <b>{filteredObjects.length}</b>
-      </button>
-
-      <aside ref={objectCatalogRef} id="object-catalog" tabIndex={-1} className={"objects-panel" + (panelOpen ? "" : " is-collapsed")} aria-label="Список объектов">
-        <div className="panel-heading">
-          <div>
-            <span className="eyebrow">Карта развития ЕАО</span>
-            <h1>Объекты области</h1>
-          </div>
-          <button
-            className="icon-button panel-collapse"
-            type="button"
-            onClick={() => { setLayerMenuOpen(false); setPanelOpen(false); }}
-            aria-label="Свернуть список объектов"
-          >
-            <X size={17} />
-          </button>
-        </div>
-
-        {dataset && (dataset.is_demo_only || dataset.demo > 0 || dataset.verified < dataset.total || dataset.verified_with_photos < dataset.registry_target) && (
-          <div className={"dataset-notice" + (dataset.is_demo_only ? " is-demo" : "")} role="status">
-            <strong>{dataset.is_demo_only ? "Демонстрационные данные" : "Проверка источников"}</strong>
-            <span>{dataset.is_demo_only
-              ? "Показаны демонстрационные данные. Официальный реестр не загружен."
-              : `Полный комплект (источник, координаты и фото): ${dataset.verified_with_photos} из ${dataset.registry_target}. Геопривязка проверена у ${dataset.verified_with_coordinates}; источники подтверждены у ${dataset.verified}.${dataset.demo_hidden && dataset.demo > 0 ? ` Демонстрационных записей скрыто с карты: ${dataset.demo}.` : ""}`}</span>
-          </div>
-        )}
-        {unplacedCount > 0 && <div className="dataset-notice is-location-review" role="status"><strong>Нужно уточнить расположение</strong><span>{unplacedCount} записей без подтверждённой координатной привязки. Они доступны в списке, но метка появится на карте после проверки адреса.</span></div>}
-
-        <section className="map-facets" aria-label="Фильтры карты">
-          <div className="map-facets-heading">
-            <div><SlidersHorizontal size={15} /><strong>Фильтры карты</strong></div>
-            <div className="map-facets-actions">
-              <span className="map-filter-total"><b>{numberFormatter.format(mappedObjectCount)}</b> на карте</span>
-              {hasFilters && <button type="button" className="text-button" onClick={clearFilters}>Сбросить</button>}
+        <nav aria-label="Разделы">
+          <a className="nav-current" href="/" aria-current="page">Карта</a>
+          <a className="nav-results" href="/results">Результаты</a>
+          <button className="nav-engage" type="button" onClick={() => setParticipationTab("polls")} aria-label="Участие жителей"><ChatCircleDots size={20}/><span>Участие жителей</span></button>
+          <div className="nav-more">
+            <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)} aria-label="Меню"><List size={23}/></button>
+            <div className="nav-popover" hidden={!menuOpen}>
+              <a className="mobile-results" href="/results">Результаты проектов</a>
+              <a href="https://proekty.er.ru/regions/evreiskaya-avtonomnaya-oblast" target="_blank" rel="noreferrer">Партпроекты в регионе <ArrowSquareOut size={16}/></a>
+              <a href="https://np.er.ru/" target="_blank" rel="noreferrer">Народная программа <ArrowSquareOut size={16}/></a>
+              <a href="/privacy">Данные и учёт посещений</a>
+              <InstallAppButton />
+              <a href="/admin/">Вход для команды</a>
+              <VisitorConsent />
             </div>
           </div>
-          <div className="map-facet-row map-facet-select">
-            <label className="map-facet-label" htmlFor="map-status-filter">Статус</label>
-            <label className={"filter-select" + (statusGroup ? " is-selected" : "")}>
-              <select
-                id="map-status-filter"
-                aria-label="Статус"
-                value={statusGroup}
-                onChange={(event) => setStatusGroupFilter(event.target.value as StatusGroup | "")}
-              >
-                <option value="">Все статусы · {numberFormatter.format([...statusCounts.values()].reduce((sum, count) => sum + count, 0))}</option>
-                {STATUS_GROUPS.map((item) => {
-                  const count = statusCounts.get(item.key) || 0;
-                  const selectedStatus = statusGroup === item.key;
-                  return <option key={item.key} value={item.key} disabled={count === 0 && !selectedStatus}>{item.label} · {numberFormatter.format(count)}</option>;
+        </nav>
+      </header>
+
+      <div className="status-rail" role="group" aria-label="Статус проекта">
+        <button type="button" aria-pressed={!statusGroup} onClick={() => chooseStatus("")}>Все <b>{allStatusesCount}</b></button>
+        {(["done", "active", "planned", "paused"] as const).map(key => (
+          <button key={key} type="button" aria-pressed={statusGroup === key} onClick={() => chooseStatus(key)}>
+            {STATUS_GROUPS.find(item => item.key === key)?.label} <b>{statusCounts.get(key)}</b>
+          </button>
+        ))}
+      </div>
+      {statusChoice}
+      <button className="open-catalog" type="button" onClick={() => { setLayerMenuOpen(false); setPanelOpen(true); }} aria-controls="object-catalog" aria-expanded={panelOpen}>
+        <ListBullets size={21}/><span>Список проектов{category && <small>{category}</small>}</span><b>{total}</b>
+      </button>
+      {dataset?.is_demo_only && <span className="demo-on-map">Демонстрационные данные</span>}
+
+      <aside ref={objectCatalogRef} id="object-catalog" tabIndex={-1} className="catalog" aria-label="Список проектов">
+        <div className="catalog-filters">
+          <div className="search-line">
+            <label className="catalog-search">
+              <MagnifyingGlass size={19}/>
+              <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Название или адрес" aria-label="Поиск проектов" aria-keyshortcuts="Control+k Meta+k" />
+            </label>
+            <button type="button" className="all-filters" aria-label="Все фильтры" title="Все фильтры" onClick={() => setFiltersOpen(true)}>
+              <SlidersHorizontal size={21}/>{(advancedFilterCount + Number(Boolean(yearFilter))) > 0 && <b>{advancedFilterCount + Number(Boolean(yearFilter))}</b>}
+            </button>
+          </div>
+          <div className="quick-filters">
+            <label className="district-choice">
+              <span aria-hidden="true">{district || "Все районы"}</span>
+              <select aria-label="Район" value={district} onChange={event => setDistrict(event.target.value)}>
+                <option value="">Все районы</option>
+                {districts.map(value => <option key={value}>{value}</option>)}
+              </select><CaretDown size={14}/>
+            </label>
+            <label className="district-choice">
+              <span aria-hidden="true">{category || "Все направления"}</span>
+              <select aria-label="Направление" value={category} onChange={event => setCategory(event.target.value)}>
+                <option value="">Все направления</option>
+                {categories.map(value => {
+                  const key = categoryFilterKey(value);
+                  const count = categoryCounts.get(key) || 0;
+                  return <option key={key} value={value} disabled={!count && value !== category}>{value} · {count}</option>;
                 })}
-              </select>
-              <CaretDown size={14} aria-hidden="true" />
+              </select><CaretDown size={14}/>
             </label>
           </div>
+          {dataset?.is_demo_only && <p className="sample-note"><Info size={16}/>Демонстрационные данные</p>}
+        </div>
+        {filtersOpen && (
+        <div className="filter-veil" onMouseDown={event => { if (event.target === event.currentTarget) setFiltersOpen(false); }}>
+        <div className="filter-dialog" role="dialog" aria-modal="true" aria-label="Фильтры проектов" ref={filtersRef}>
+          <div className="filter-heading"><h2>Фильтры проектов</h2><button className="icon-button" type="button" aria-label="Закрыть фильтры" onClick={() => setFiltersOpen(false)}><X size={20}/></button></div>
+          <section className="filter-content">
+          <FacetSelect id="map-status-filter" label="Статус" value={STATUS_GROUPS.find(item => item.key === statusGroup)?.label || ""} options={STATUS_GROUPS.map(item => item.label)} onChange={label => chooseStatus(STATUS_GROUPS.find(item => item.label === label)?.key || "")}/>
           <div className="map-facet-row map-facet-select">
-            <label className="map-facet-label" htmlFor="map-category-filter">Категория</label>
+            <label className="map-facet-label" htmlFor="map-category-filter">Направление</label>
             <label className={"filter-select" + (category ? " is-selected" : "")}>
-              <select id="map-category-filter" aria-label="Категория" value={category} onChange={(event) => setCategory(event.target.value)}>
-                <option value="">Все категории</option>
+              <select id="map-category-filter" aria-label="Направление" value={category} onChange={(event) => setCategory(event.target.value)}>
+                <option value="">Все направления</option>
                 {categories.map((value) => {
                   const key = categoryFilterKey(value);
                   const count = categoryCounts.get(key) || 0;
@@ -742,6 +752,7 @@ function App() {
               <CaretDown size={14} aria-hidden="true" />
             </label>
           </div>
+          <FacetSelect id="filter-year" label="Год" value={yearFilter} options={years} onChange={setYearFilter} />
           <div className="map-facet-advanced-toggle-row">
             <button
               className="advanced-filter-toggle"
@@ -760,8 +771,7 @@ function App() {
           {advancedFiltersOpen && (
             <div className="advanced-filter-grid" id="map-advanced-filters" aria-label="Дополнительные критерии поиска">
               <FacetSelect id="filter-locality" label="Населённый пункт" value={localityFilter} options={localities} onChange={setLocalityFilter} />
-              <FacetSelect id="filter-year" label="Год" value={yearFilter} options={years} onChange={setYearFilter} />
-              <FacetSelect id="filter-exact-status" label="Точный статус проекта" value={exactStatusFilter} options={exactStatuses} onChange={setExactStatusFilter} />
+              <FacetSelect id="filter-exact-status" label="Точный статус проекта" value={exactStatusFilter} options={exactStatuses} onChange={(value) => { setExactStatusFilter(value); if (value) setStatusGroupFilter(statusGroupFor(value)); }} />
               <FacetSelect id="filter-stage" label="Этап работ" value={stageFilter} options={stages} onChange={setStageFilter} />
               <label className="advanced-filter" htmlFor="filter-progress">
                 <span>Готовность проекта</span>
@@ -806,28 +816,25 @@ function App() {
               </label>
             </div>
           )}
-          <small className="map-facet-help">Поиск охватывает название, описание, адрес, источник, ответственных и реквизиты. Фильтры применяются к карте и списку одновременно.</small>
-        </section>
-
-        <div className="list-toolbar">
-          <div className="list-title">
-            <Buildings size={17} weight="regular" />
-            <h2>Список</h2>
-            {filteredObjects.length !== mappedObjectCount && <span className="result-count" title="Включая записи без координат на карте">{numberFormatter.format(filteredObjects.length)} в списке</span>}
+          </section>
+          <div className="filter-footer">
+            <button type="button" className="text-button" onClick={clearFilters}>Сбросить всё</button>
+            <button type="button" className="show-results" onClick={() => setFiltersOpen(false)}>Показать · {total}</button>
           </div>
-          <button
-            className="sort-button"
-            type="button"
-            onClick={() => setSortDescending((value) => !value)}
-            aria-label={sortDescending ? "Сортировать от А до Я" : "Сортировать от Я до А"}
-            title="Изменить порядок сортировки"
-          >
-            <Funnel size={15} />
-            <span>{sortDescending ? "Я—А" : "А—Я"}</span>
-          </button>
         </div>
-
-        <div className="object-list" aria-live="polite">
+        </div>
+        )}
+        <div className="catalog-order">
+          {statusChoice}
+          <h2 aria-live="polite">{loadState === "ready" ? `${numberFormatter.format(total)} ${projectsLabel(total)}` : "Проекты"}</h2>
+          {total > 0 && (query || filterCount > 0) && <button className="clear-all" type="button" onClick={clearFilters} aria-label="Сбросить все фильтры">Сбросить</button>}
+          <button type="button" onClick={() => setSortDescending(value => !value)} aria-label={sortDescending ? "Сортировать от А до Я" : "Сортировать от Я до А"}>
+            {sortDescending ? <SortDescending size={18}/> : <SortAscending size={18}/>} {sortDescending ? "Я–А" : "А–Я"}
+          </button>
+          <button type="button" className="hide-catalog" aria-label="Свернуть список проектов" title="Свернуть список" onClick={() => setPanelOpen(false)}><SidebarSimple size={19}/></button>
+        </div>
+        <div className="object-list" ref={listRef}>
+          {unplacedCount > 0 && <p className="catalog-note">Без метки на карте — {unplacedCount}. Координаты уточняются.</p>}
           {loadState === "loading" && (
             <div className="list-skeleton" aria-label="Загружаем объекты">
               {Array.from({ length: 5 }, (_, index) => <div className="skeleton-item" key={index}><i /><span /><b /></div>)}
@@ -835,7 +842,6 @@ function App() {
           )}
           {loadState === "error" && (
             <div className="empty-state error-state">
-              <span className="empty-icon"><StackSimple size={21} /></span>
               <strong>Не удалось загрузить карту</strong>
               <p>{loadError}</p>
               <button className="primary-button" type="button" onClick={load}>Повторить</button>
@@ -843,10 +849,8 @@ function App() {
           )}
           {loadState === "ready" && filteredObjects.length === 0 && (
             <div className="empty-state">
-              <span className="empty-icon"><MagnifyingGlass size={21} /></span>
-              <strong>Ничего не найдено</strong>
-              <p>Измените запрос или сбросьте выбранные фильтры.</p>
-              {hasFilters && <button className="text-button" type="button" onClick={clearFilters}>Очистить фильтры</button>}
+              <strong>{objects.length ? "По этим условиям проектов нет" : "Проекты пока не опубликованы"}</strong>
+              {objects.length > 0 && hasFilters && <button className="text-button" type="button" onClick={clearFilters}>Очистить фильтры</button>}
             </div>
           )}
           {loadState === "ready" && visibleObjects.map((item) => (
@@ -859,10 +863,10 @@ function App() {
             >
               <span className="object-row-copy">
                 <strong>{item.name}</strong>
-                <small><MapPin size={12} /> {item.locality || item.district || "ЕАО"}</small>
-                <span className="object-row-meta">{item.year || "Срок не указан"}<i /><em className={`object-verification is-${item.verification_status || "unverified"}`}>{item.verification_status === "verified" ? "Источник проверен" : item.verification_status === "demo" ? "Демо" : "Источник не подтверждён"}</em></span>
+                <small>{[item.locality || item.district || "ЕАО", item.year, !statusGroup && item.status].filter(Boolean).join(" · ")}</small>
+                {item.verification_status !== "verified" && !dataset?.is_demo_only && <small>{item.verification_status === "demo" ? "Демо-запись" : "Источник не подтверждён"}</small>}
               </span>
-              {selected?.db_id === item.db_id && <Check className="row-check" size={16} weight="bold" />}
+              <CaretRight size={17} aria-hidden="true"/>
             </button>
           ))}
           {loadState === "ready" && visibleObjects.length < filteredObjects.length && (
@@ -875,16 +879,14 @@ function App() {
             </div>
           )}
         </div>
-        <div className="panel-foot"><span>ЕАО</span><span className="foot-dot" />Обновление данных</div>
+        <button type="button" className="mobile-map-return" onClick={() => setPanelOpen(false)}><MapTrifold size={19}/>На карту · {mappedObjectCount}</button>
       </aside>
 
-      <div className="map-attribution">
-        <span className={"map-status-dot" + (basemapHasErrors ? " is-degraded" : "")} />
-        {basemapHasErrors ? <span className="map-tile-status" role="status">Часть подложки недоступна · точки работают</span> : "Карта объектов ЕАО"}
-        <span className="attribution-separator">·</span>
+      {loadState === "ready" && !panelOpen && !selected && total === 0 && objects.length > 0 && <button className="no-map-results" type="button" onClick={clearFilters}>Ничего не найдено · Сбросить фильтры</button>}
+      {loadState === "ready" && !panelOpen && !selected && !objects.length && <p className="no-map-results">Проекты пока не опубликованы</p>}
+      <div className="map-credit">
+        {basemapHasErrors && mapLayers.base && <span role="status">Часть карты недоступна</span>}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
-        <span className="attribution-separator">·</span>
-        <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noreferrer">Исправить карту</a>
       </div>
 
       <div className="map-tools">
@@ -893,10 +895,11 @@ function App() {
           className={"layer-toggle" + (layerMenuOpen ? " is-on" : "")}
           aria-expanded={layerMenuOpen}
           aria-controls="map-layer-menu"
+          aria-label="Настроить слои карты"
           onClick={() => setLayerMenuOpen((value) => !value)}
           title="Настроить отображение карты"
         >
-          <StackSimple size={17} weight="regular" /><span>Слои</span><i />
+          <StackSimple size={20} weight="regular" /><span>Слои</span>
         </button>
         {layerMenuOpen && (
           <section className="layers-menu" id="map-layer-menu" aria-label="Настройки слоёв карты">
@@ -920,9 +923,9 @@ function App() {
       </div>
 
       {selected && (
-        <aside className="detail-panel" aria-label="Карточка объекта">
+        <aside ref={detailRef} tabIndex={-1} className="detail-panel" aria-label="Карточка проекта">
         <div className="detail-topline">
-          <span>Карточка проекта</span>
+          <button type="button" className="to-list" onClick={() => { closeDetails(); setPanelOpen(true); }}><CaretLeft size={17}/>К списку</button>
           <div className="detail-actions">
             {shareMessage && <small role="status">{shareMessage}</small>}
             <button className="icon-button" type="button" onClick={shareSelection} aria-label="Скопировать ссылку на объект" title="Скопировать ссылку"><LinkSimple size={16} /></button>
@@ -930,22 +933,25 @@ function App() {
           </div>
         </div>
           <div className="detail-title-wrap">
+            {(detail?.verification_status || selected.verification_status) === "demo" && <span className="demo-label">Демо-запись</span>}
             <span className={"detail-status " + statusTone(detail?.status || selected.status)}>{detail?.status || selected.status}</span>
             <h2>{detail?.name || selected.name}</h2>
-            <p><MapPin size={14} /> {detail?.locality || selected.locality}{(detail?.district || selected.district) ? ", " + (detail?.district || selected.district) : ""}</p>
-            <div className={`detail-coordinate-note is-${detail?.coordinate_method || selected.coordinate_method || "unknown"}`}>{coordinateMethodLabel(detail?.coordinate_method || selected.coordinate_method)}</div>
+            <p><MapPin size={14} /> {[detail?.locality || selected.locality, detail?.district || selected.district].filter(Boolean).join(", ") || "ЕАО"}</p>
+            {(detail?.coordinate_method || selected.coordinate_method) !== "demo" && (
+              <div className={`detail-coordinate-note is-${detail?.coordinate_method || selected.coordinate_method || "unknown"}`}>{coordinateMethodLabel(detail?.coordinate_method || selected.coordinate_method)}</div>
+            )}
           </div>
           {detailLoading && <div className="detail-loading"><span />Загружаем сведения</div>}
           {detailError && <p className="inline-error">{detailError}</p>}
+          {!detailLoading && !detailError && detail && <ObjectDiscussion key={detail.db_id} project={detail} />}
           <div className="detail-metrics">
             <div><span>Готовность</span><strong>{formatProgress(detail?.progress ?? selected.progress)}</strong></div>
-            <div><span>Срок</span><strong>{detail?.year || selected.year || "—"}</strong></div>
+            <div><span>Год</span><strong>{detail?.year || selected.year || "—"}</strong></div>
           </div>
           <div className="detail-progress"><span style={{ width: progressWidth(detail?.progress ?? selected.progress) }} /></div>
-          <div className="detail-divider" />
-          <div className="detail-field"><span>Категория</span><strong>{detail?.category || selected.category || "Не указана"}</strong></div>
+          <div className="detail-field"><span>Направление</span><strong>{detail?.category || selected.category || "Не указано"}</strong></div>
           <div className="detail-field"><span>Этап</span><strong>{detail?.stage || selected.stage || "Информация уточняется"}</strong></div>
-          {(detail?.description || selected.description_preview) && (
+          {(detail?.verification_status || selected.verification_status) !== "demo" && (detail?.description || selected.description_preview) && (
             <p className="detail-description">{detail?.description || selected.description_preview}</p>
           )}
           {photos.length > 0 && (
@@ -985,36 +991,13 @@ function App() {
             </section>
           )}
           {beforePhoto && afterPhoto && <PhotoComparison key={`${selected.db_id}-${beforePhoto.src}-${afterPhoto.src}`} before={beforePhoto} after={afterPhoto} />}
-          {selected.verification_status === "verified" && detail?.verification_status === "verified" ? (
-            <section className="quality-review-box" aria-label="Оценка качества работ">
-              <div className="quality-review-heading"><div><strong>Оценка качества</strong><span>{detail?.reviews?.count ? `${detail.reviews.average.toFixed(1)} · ${detail.reviews.count} отзывов` : "Пока нет опубликованных отзывов"}</span></div><small>Публикация после проверки</small></div>
-              {detail?.reviews?.has_submitted ? <p className="quality-review-state" role="status">{detail.reviews.own_status === "approved" ? "Ваш отзыв опубликован. Спасибо за участие." : "Ваш отзыв на проверке модератором."}</p> : (
-                <>
-                  <div className="quality-review-stars" role="group" aria-label="Оцените качество работ от 1 до 5">
-                    {[1, 2, 3, 4, 5].map((value) => <button key={value} type="button" className={reviewRating >= value ? "is-active" : ""} onClick={() => setReviewRating(value)} aria-label={`${value} из 5`} aria-pressed={reviewRating === value}><Star size={20} weight={reviewRating >= value ? "fill" : "regular"} /></button>)}
-                  </div>
-                  <textarea className="quality-review-input" value={reviewBody} onChange={(event) => setReviewBody(event.target.value)} minLength={10} maxLength={2000} rows={3} placeholder="Что вы заметили в качестве или доступности работ?" aria-label="Текст отзыва" />
-                  <div className="quality-review-submit-row"><small>Не указывайте личные данные · {reviewBody.length}/2000</small><button type="button" onClick={submitReview} disabled={reviewBusy || reviewRating < 1 || reviewBody.trim().length < 10}>{reviewBusy ? "Отправка…" : "Отправить отзыв"}</button></div>
-                </>
-              )}
-              {reviewMessage && <p className="quality-review-state" role="status">{reviewMessage}</p>}
-              {detail?.reviews?.reviews?.map((review, index) => <article className="public-review" key={`${review.created_at}-${index}`}><div><span>{Array.from({ length: review.rating }, () => "★").join("")}</span><small>{new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium" }).format(new Date(review.created_at))}</small></div><p>{review.body}</p></article>)}
-            </section>
-          ) : (
-            <section className="quality-review-box" aria-label="Оценка качества работ">
-              <div className="quality-review-heading"><div><strong>Оценка качества</strong><span>Доступна только для подтверждённых объектов</span></div><small>Проверка источника</small></div>
-              <p className="quality-review-state" role="status">{detailLoading ? "Загружаем сведения об объекте…" : "Оценка появится после подтверждения источника по этой карточке."}</p>
-            </section>
-          )}
-          <button className="report-object-button" type="button" onClick={() => setParticipationTab("report")}><ChatCircleDots size={15} /> Сообщить о проблеме на объекте</button>
-          {detail?.verification_status && <div className={`object-source-state is-${detail.verification_status}`}>
-            <strong>{detail.verification_status === "verified" ? "Источник подтверждён" : detail.verification_status === "demo" ? "Демонстрационная запись" : "Источник не подтверждён"}</strong>
+          <button className="report-object-button" type="button" onClick={() => setParticipationTab("report")}><ChatCircleDots size={15} /> Сообщить о проблеме</button>
+          {detail?.verification_status && detail.verification_status !== "demo" && <div className={`object-source-state is-${detail.verification_status}`}>
+            <strong>{detail.verification_status === "verified" ? "Источник подтверждён" : "Источник не подтверждён"}</strong>
             {detail.source_name && <span>{detail.source_name}{detail.source_date ? ` · ${detail.source_date}` : ""}</span>}
             {detail.source_url && <a href={detail.source_url} target="_blank" rel="noreferrer">Открыть источник <ArrowSquareOut size={13} /></a>}
           </div>}
-          <a className="detail-admin-link" href={`/admin/?object=${selected.db_id}`} target="_blank" rel="noreferrer">
-            Подробнее в панели управления <ArrowSquareOut size={15} />
-          </a>
+
         </aside>
       )}
 
@@ -1042,7 +1025,7 @@ function App() {
         </div>
       )}
       {participationTab && <ParticipationHub initialObject={selected} initialTab={participationTab} onClose={closeParticipation} />}
-      <VisitorConsent />
+      {loadState === "error" && !panelOpen && <button type="button" className="retry-map" onClick={load}>Нет данных · Повторить</button>}
     </main>
   );
 }

@@ -1,3 +1,4 @@
+import { AtlasMark } from "./AtlasMark";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -362,7 +363,7 @@ function AdminApp() {
   };
 
   useEffect(() => {
-    document.title = "Администрирование · Карта развития ЕАО";
+    document.title = "Администрирование · Карта проектов ЕАО";
     document.documentElement.classList.add("admin-document");
     document.body.classList.add("admin-view");
     apiRequest<{ admin: AdminUser | null }>("/api/admin/session")
@@ -966,10 +967,8 @@ function AdminApp() {
   if (!user) return (
     <main className="admin-login-page">
       <section className="admin-login-card">
-        <a className="admin-brand" href="/"><span><MapPin size={20} weight="fill" /></span><strong>ЕАО <small>Карта развития</small></strong></a>
-        <div className="admin-login-kicker">Рабочее пространство</div>
-        <h1>Вход в панель управления</h1>
-        <p>Управляйте объектами, категориями и материалами карты.</p>
+        <a className="admin-brand" href="/"><AtlasMark/><strong>Карта проектов ЕАО</strong></a>
+        <h1>Вход для команды</h1>
         {pageError && <div className="admin-alert is-error" role="alert">{readableError(new Error(pageError))}</div>}
         <form onSubmit={loginSubmit} className="admin-login-form">
           <label>Логин<input value={login} onChange={(event) => setLogin(event.target.value)} autoComplete="username" required /></label>
@@ -978,7 +977,6 @@ function AdminApp() {
         </form>
         <a className="admin-back-link" href="/"><ArrowLeft size={15} /> Вернуться к карте</a>
       </section>
-      <div className="admin-login-side"><div className="admin-login-orbit" /><span>ЕАО · данные объектов</span><strong>Карта становится<br />понятнее в деталях.</strong><small>Административный доступ защищён учётной записью.</small></div>
     </main>
   );
 
@@ -1260,7 +1258,7 @@ function AdminApp() {
   return (
     <main className="admin-shell">
       <aside className="admin-sidebar">
-        <a className="admin-brand" href="/"><span><MapPin size={20} weight="fill" /></span><strong>ЕАО <small>Карта развития</small></strong></a>
+        <a className="admin-brand" href="/"><AtlasMark/><strong>Карта проектов ЕАО</strong></a>
         <div className="admin-sidebar-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
         <nav aria-label="Разделы панели">{navItems.filter((item) => item.roles.includes(user.role)).map((item) => { const Icon = item.icon; return <button key={item.key} className={view === item.key || (view === "editor" && item.key === "objects") ? "is-active" : ""} type="button" onClick={() => requestView(item.key)}><Icon size={18} weight={view === item.key ? "fill" : "regular"} /><span>{item.label}</span>{item.key === "objects" && <i>{Number(monitoring?.total_objects || 0)}</i>}</button>; })}</nav>
         <div className="admin-sidebar-bottom"><a href="/"><MapPin size={16} /> Открыть карту <ArrowSquareOut size={14} /></a><div><span className="admin-avatar">{user.username.slice(0, 1).toLocaleUpperCase("ru")}</span><span><strong>{user.username}</strong><small>{roleLabels[user.role]}</small></span><button type="button" onClick={logout} aria-label="Выйти"><SignOut size={17} /></button></div></div>

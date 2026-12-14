@@ -1,12 +1,13 @@
+import { AtlasMark } from "./AtlasMark";
 import { ArrowLeft, ChartLineUp, MapPin } from "@phosphor-icons/react";
 
 export default function NotFoundPage() {
   return (
     <div className="not-found-page">
       <header className="not-found-header">
-        <a className="not-found-brand" href="/" aria-label="Карта развития ЕАО — на главную">
-          <span className="not-found-brand-mark"><MapPin size={19} weight="fill" /></span>
-          <span><strong>ЕАО</strong><small>Карта развития</small></span>
+        <a className="not-found-brand" href="/" aria-label="Карта проектов ЕАО — на главную">
+          <AtlasMark/>
+          <span><strong>ЕАО</strong><small>Карта проектов</small></span>
         </a>
       </header>
 
@@ -27,7 +28,7 @@ export default function NotFoundPage() {
       </main>
 
       <footer className="not-found-footer">
-        <span>Карта развития ЕАО</span>
+        <span>Карта проектов ЕАО</span>
         <a href="/privacy">Информация о данных</a>
       </footer>
     </div>

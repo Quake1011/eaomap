@@ -10,7 +10,7 @@ from uuid import uuid4
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
-from flask import Blueprint, Response, g, jsonify, request, send_from_directory
+from flask import Blueprint, Response, current_app, g, jsonify, request, send_from_directory
 from PIL import Image, ImageOps
 from werkzeug.exceptions import NotFound
 from werkzeug.utils import secure_filename
@@ -180,7 +180,7 @@ def _with_client_cookie(response: Response, token: str, created: bool) -> Respon
             token,
             max_age=CLIENT_COOKIE_AGE,
             httponly=True,
-            secure=request.is_secure,
+            secure=request.is_secure or current_app.config["SESSION_COOKIE_SECURE"],
             samesite="Lax",
             path="/",
         )
@@ -204,7 +204,7 @@ def record_map_visit() -> Response:
     if created:
         response.set_cookie(
             VISITOR_COOKIE, token, max_age=VISITOR_COOKIE_AGE,
-            httponly=True, secure=request.is_secure, samesite="Lax", path="/",
+            httponly=True, secure=request.is_secure or current_app.config["SESSION_COOKIE_SECURE"], samesite="Lax", path="/",
         )
     return response
 
@@ -492,11 +492,10 @@ def public_object_reviews(object_id: int) -> Response:
 def create_public_object_review(object_id: int) -> tuple[Response, int] | Response:
     token, created = _client_token()
     payload = _json_body()
-    try:
-        rating = int(payload.get("rating", 0))
-    except (TypeError, ValueError):
+    rating = payload.get("rating")
+    if type(rating) is not int:
         rating = 0
-    body = str(payload.get("body", "")).strip()
+    body = payload["body"].strip() if isinstance(payload.get("body"), str) else ""
     if rating < 1 or rating > 5 or len(body) < 10 or len(body) > 2000:
         response = jsonify({"error": "invalid_review", "message": "Укажите оценку и текст от 10 до 2000 символов."})
         response.status_code = 400
@@ -512,7 +511,7 @@ def create_public_object_review(object_id: int) -> tuple[Response, int] | Respon
         })
         response.status_code = 409
     elif outcome[0] == "already_submitted":
-        response = jsonify({"error": "already_submitted"})
+        response = jsonify({"error": "already_submitted", "message": "Вы уже отправили отзыв об этом объекте."})
         response.status_code = 409
     elif outcome[0] == "rate_limited":
         response = jsonify({"error": "rate_limited", "message": "Слишком много отправок. Попробуйте позже."})

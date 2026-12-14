@@ -6,7 +6,7 @@ import "./engagement-admin.css";
 
 type Tab = "reviews" | "reports" | "ideas" | "polls" | "results";
 type Pagination = { page: number; page_size: number; total_items: number; total_pages: number };
-type ReviewRow = { id: number; object_id: number; object_name: string; locality: string; district: string; rating: number; body: string; status: string; created_at: string; admin_response: string; object_verification_status: string };
+type ReviewRow = { is_demo: number; can_publish: boolean; id: number; object_id: number; object_name: string; locality: string; district: string; rating: number; body: string; status: string; created_at: string; admin_response: string; object_verification_status: string };
 type ReportAttachment = { id: number; original_name: string; content_type: string; file_size: number };
 type ReportResponse = { id: number; response: string; actions_taken: string; agency_name: string; author_username: string; created_at: string; attachments: ReportAttachment[] };
 type ReportEvent = { id: number; actor_label: string; event_type: string; from_status: string; to_status: string; summary: string; created_at: string };
@@ -353,9 +353,10 @@ function EngagementWorkspace() {
         {!loading && tab === "reviews" && <div className="engagement-list">
           {reviews.length === 0 ? <div className="admin-empty"><ChatCircleText size={22} /><strong>Отзывов в этом разделе нет</strong><span>Новые оценки появятся после проверки.</span></div> : reviews.map((review) => <article className="engagement-item" key={review.id}>
             <header><div><span className="engagement-item-kind">Оценка {review.rating}/5</span><h3>{review.object_name}</h3><small>{review.locality}{review.district ? ` · ${review.district}` : ""} · {formatDate(review.created_at)}</small></div><span className={`engagement-status is-${review.status}`}>{review.status === "pending" ? "На проверке" : review.status === "approved" ? "Опубликован" : "Отклонён"}</span></header>
-             {review.object_verification_status !== "verified" && <p className="engagement-eligibility-note">Источник объекта не подтверждён. Отзыв не попадёт в публичные оценки; его можно отклонить, публикация недоступна.</p>}
+             {review.is_demo === 1 && <p className="engagement-eligibility-note">Демоотзыв. Видим только в деморежиме, в отчёт не входит.</p>}
+             {!review.can_publish && <p className="engagement-eligibility-note">Для этой карточки публикация недоступна.</p>}
              <p className="engagement-body">{review.body}</p>
-             {review.status === "pending" && <div className="engagement-actions"><button className="admin-primary-button" type="button" disabled={busyId === review.id || review.object_verification_status !== "verified"} onClick={() => moderateReview(review, "approved")}>{busyId === review.id ? <SpinnerGap className="spin" size={15} /> : <Check size={15} />}Опубликовать</button><button className="admin-danger-button" type="button" disabled={busyId === review.id} onClick={() => moderateReview(review, "rejected")}>Отклонить</button></div>}
+             {review.status === "pending" && <div className="engagement-actions"><button className="admin-primary-button" type="button" disabled={busyId === review.id || !review.can_publish} onClick={() => moderateReview(review, "approved")}>{busyId === review.id ? <SpinnerGap className="spin" size={15} /> : <Check size={15} />}Опубликовать</button><button className="admin-danger-button" type="button" disabled={busyId === review.id} onClick={() => moderateReview(review, "rejected")}>Отклонить</button></div>}
           </article>)}
         </div>}
 

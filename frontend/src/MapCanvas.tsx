@@ -23,6 +23,22 @@ import Text from "ol/style/Text.js";
 import { Minus, Plus, Compass, X } from "@phosphor-icons/react";
 import { hasUsableMapPosition, type MapObject, type MapBundle } from "./api";
 
+function motion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 360;
+}
+
+function viewPadding(map: OLMap) {
+  const [width, height] = map.getSize() || [800, 600];
+  const compact = width < 600;
+  const narrow = window.matchMedia("(max-width: 760px)").matches;
+  const bottom = narrow ? 112 : 66;
+  return [Math.min(height * .2, 90), compact ? 36 : 82, Math.min(height * .29, bottom), compact ? 30 : 62];
+}
+
+// Canvas styles need resolved CSS color values.
+const PROGRAMME_BLUE = "#2e4ea4";
+const PROGRAMME_RED = "#ed1b2e";
+
 export type MapLayerVisibility = {
   base: boolean;
   districts: boolean;
@@ -56,6 +72,7 @@ export default function MapCanvas({
   const [clusterCandidates, setClusterCandidates] = useState<MapObject[]>([]);
   const selectRef = useRef(onSelect);
   const selectedRef = useRef(selectedId);
+  const previousView = useRef<{ center: number[]; zoom: number } | null>(null);
   const layersRef = useRef(layers);
   const activeDistrictRef = useRef(activeDistrict);
   const tileErrorRef = useRef(onTileError);
@@ -81,7 +98,8 @@ export default function MapCanvas({
     tileSource.on("tileloaderror", () => tileErrorRef.current());
     const tileLayer = new TileLayer({
       source: tileSource,
-      preload: 1,
+      className: "ol-layer region-base",
+      preload: 0,
       useInterimTilesOnError: true,
     });
 
@@ -92,7 +110,7 @@ export default function MapCanvas({
     }
     const regionLayer = new VectorLayer({
       source: regionSource,
-      style: new Style({ fill: new Fill({ color: "rgba(21,105,86,.025)" }), stroke: new Stroke({ color: "rgba(21,105,86,.65)", width: 2 }) }),
+      style: new Style({ fill: new Fill({ color: "rgba(0,174,239,.12)" }), stroke: new Stroke({ color: PROGRAMME_BLUE, width: 2 }) }),
       zIndex: 1,
     });
 
@@ -107,13 +125,25 @@ export default function MapCanvas({
         const name = String(feature.get("name") || "");
         const active = Boolean(activeDistrictRef.current) && name === activeDistrictRef.current;
         return new Style({
-          fill: new Fill({ color: active ? "rgba(22,129,95,.14)" : "rgba(255,255,255,.025)" }),
-          stroke: new Stroke({ color: active ? "#167b62" : "rgba(63,117,107,.7)", width: active ? 2 : 1.15 }),
+          fill: new Fill({ color: active ? "rgba(0,174,239,.24)" : "rgba(255,255,255,.025)" }),
+          stroke: new Stroke({ color: active ? PROGRAMME_BLUE : "rgba(52,101,175,.75)", width: active ? 2 : 1.25, lineDash: active ? undefined : [5, 4] }),
         });
       },
       zIndex: 2,
     });
 
+    const clusterSource = new ClusterSource<Feature<Point>>({ source: objectSource, distance: 54, minDistance: 14 });
+    // Move place labels outside marker circles, including after a filter change.
+    const labelShift = (point: Point, resolution: number, label: string) => {
+      const [x, y] = point.getCoordinates();
+      const dx = (label.length * 3.6 + 25) * resolution;
+      const dy = 82 * resolution;
+      const nearby = clusterSource.getFeaturesInExtent([x - dx, y - dy, x + dx, y + dy]);
+      return [0, -40, 40, -60, 60].find(offset => nearby.every(marker => {
+        const pos = (marker.getGeometry() as Point | undefined)?.getCoordinates();
+        return !pos || Math.abs((y - pos[1]) / resolution - offset) > 34;
+      }));
+    };
     const districtLabelSource = new VectorSource<Feature<Point>>();
     for (const [name, center] of Object.entries(bundle.district_centers || {})) {
       if (!Number.isFinite(center.latitude) || !Number.isFinite(center.longitude)) continue;
@@ -125,17 +155,19 @@ export default function MapCanvas({
       source: districtLabelSource,
       declutter: true,
       style: (feature, resolution) => {
-        if (resolution > 3600) return undefined;
+        if (resolution > 980) return undefined;
         const name = String(feature.get("name") || "");
         const active = name === activeDistrictRef.current;
+        const offsetY = labelShift(feature.getGeometry() as Point, resolution, name);
+        if (offsetY === undefined) return undefined;
         return new Style({
           text: new Text({
-            text: name.replace(/ район$/i, " район"),
-            font: active ? "700 12px Inter, sans-serif" : "600 11px Inter, sans-serif",
-            fill: new Fill({ color: active ? "#145b4a" : "#385750" }),
+            text: name.replace(/ район$/i, " р-н"),
+            font: active ? "700 12px Manrope, sans-serif" : "600 11px Manrope, sans-serif",
+            fill: new Fill({ color: active ? "#144397" : "#39537a" }),
             stroke: new Stroke({ color: "rgba(255,255,255,.9)", width: 3 }),
             textAlign: "center",
-            offsetY: -18,
+            offsetY,
           }),
         });
       },
@@ -155,12 +187,17 @@ export default function MapCanvas({
       style: (feature, resolution) => {
         const place = String(feature.get("place") || "");
         const major = place === "city" || place === "town";
-        if (resolution > (major ? 2200 : 650)) return undefined;
+        const name = String(feature.get("name") || "");
+        const center = ["Биробиджан", "Облучье", "Ленинское", "Амурзет", "Смидович", "Николаевка"].includes(name);
+        if (resolution > (center ? 2900 : major ? 980 : 425)) return undefined;
+        const offsetY = labelShift(feature.getGeometry() as Point, resolution, name);
+        if (offsetY === undefined) return undefined;
         return new Style({
           text: new Text({
-            text: String(feature.get("name") || ""),
-            font: major ? "600 11px Inter, sans-serif" : "500 10px Inter, sans-serif",
-            fill: new Fill({ color: major ? "#344b45" : "#697b75" }),
+            text: name,
+            offsetY,
+            font: center ? "800 13px Manrope, sans-serif" : "650 11px Manrope, sans-serif",
+            fill: new Fill({ color: center ? "#102761" : "#506481" }),
             stroke: new Stroke({ color: "rgba(255,255,255,.96)", width: 3.5 }),
           }),
         });
@@ -168,52 +205,67 @@ export default function MapCanvas({
       zIndex: 5,
     });
 
-    const clusterSource = new ClusterSource<Feature<Point>>({ source: objectSource, distance: 44, minDistance: 0 });
+    clusterSource.on("change", () => {
+      districtLabelLayer.changed();
+      settlementLayer.changed();
+    });
     const markerStyleCache = new Map<string, Style | Style[]>();
     const markerStyle: StyleFunction = (candidate) => {
       const feature = candidate as Feature<Point>;
       const members = feature.get("features") as Feature<Point>[] | undefined;
       const count = members?.length || 0;
       if (!count || !members) return undefined;
-      const selected = members.some((member) => (member.get("object") as MapObject | undefined)?.db_id === selectedRef.current);
+      const selected = selectedRef.current !== null
+        ? members.find(member => (member.get("object") as MapObject | undefined)?.db_id === selectedRef.current)
+        : undefined;
+      if (selected) {
+        return new Style({
+          geometry: selected.getGeometry(),
+          image: new CircleStyle({
+            radius: 11,
+            fill: new Fill({ color: PROGRAMME_RED }),
+            stroke: new Stroke({ color: "#fff", width: 3 }),
+          }),
+          zIndex: 14,
+        });
+      }
       const current = members[0]?.get("object") as MapObject | undefined;
       if (!current) return undefined;
       if (count === 1) {
-        const color = "#176b58";
-        const cacheKey = `point:${selected}`;
+        const color = PROGRAMME_BLUE;
+        const cacheKey = "point";
         const cached = markerStyleCache.get(cacheKey);
         if (cached) return cached;
         const style = new Style({
           image: new CircleStyle({
-            radius: selected ? 8.5 : 6.5,
+            radius: 8,
             fill: new Fill({ color }),
-            stroke: new Stroke({ color: selected ? "#e9a42a" : "rgba(255,255,255,.96)", width: selected ? 3 : 1.5 }),
+            stroke: new Stroke({ color: "#fff", width: 3 }),
           }),
         });
         markerStyleCache.set(cacheKey, style);
         return style;
       }
 
-      const clusterColor = "#176b58";
-      const cacheKey = `cluster:${count}:${selected}`;
+      const clusterColor = PROGRAMME_BLUE;
+      const cacheKey = `cluster:${count}`;
       const cached = markerStyleCache.get(cacheKey);
       if (cached) return cached;
-      const clusterRadius = Math.min(21, 8 + Math.log2(count) * 1.6);
+      const clusterRadius = Math.min(24, 12 + Math.log2(count) * 1.5);
       const style = new Style({
         image: new CircleStyle({
           radius: clusterRadius,
           fill: new Fill({ color: clusterColor }),
-          stroke: new Stroke({ color: selected ? "#e9a42a" : "rgba(255,255,255,.96)", width: selected ? 2.5 : 1.5 }),
+          stroke: new Stroke({ color: "#fff", width: 2.5 }),
         }),
         text: new Text({
           text: String(count),
-          font: count > 99 ? "700 9px Inter, sans-serif" : count > 9 ? "700 10px Inter, sans-serif" : "700 11px Inter, sans-serif",
+          font: "700 14px Manrope, sans-serif",
           fill: new Fill({ color: "#fff" }),
-          stroke: new Stroke({ color: "rgba(24,48,41,.72)", width: 2 }),
           textAlign: "center",
           textBaseline: "middle",
         }),
-        zIndex: selected ? 12 : 10,
+        zIndex: 10,
       });
       markerStyleCache.set(cacheKey, style);
       return style;
@@ -259,17 +311,13 @@ export default function MapCanvas({
         const resolution = view.getResolution() || 1;
         const zoom = view.getZoom() || 7;
         const tightlyPacked = Math.max(extent[2] - extent[0], extent[3] - extent[1]) <= resolution * 1.5;
-        if (tightlyPacked && zoom >= 18) {
+        if (tightlyPacked || zoom >= 18.9) {
           setClusterCandidates(members
             .map((member) => member.get("object") as MapObject | undefined)
             .filter((item): item is MapObject => Boolean(item)));
           return;
         }
-        if (tightlyPacked) {
-          view.animate({ center: coordinates[0], zoom: Math.min(19, zoom + 2), duration: 500, easing: easeOut });
-          return;
-        }
-        view.fit(extent, { duration: 500, easing: easeOut, maxZoom: 19, padding: [72, 72, 72, 72] });
+        view.fit(extent, { duration: motion(), easing: easeOut, maxZoom: 19, padding: viewPadding(map) });
         return;
       }
       const object = members[0].get("object") as MapObject | undefined;
@@ -279,12 +327,27 @@ export default function MapCanvas({
     if (bundle.bounds?.length === 4) {
       map.getView().fit(transformExtent(bundle.bounds, "EPSG:4326", "EPSG:3857"), {
         duration: 0,
-        padding: [90, 390, 48, 380],
-        maxZoom: 8,
+        padding: viewPadding(map),
+        maxZoom: 10,
       });
     }
 
-    const resizeObserver = new ResizeObserver(() => map.updateSize());
+    map.on("pointermove", event => {
+      if (event.dragging) return;
+      const viewport = map.getViewport();
+      if (!viewport) return;
+      viewport.style.cursor = map.hasFeatureAtPixel(event.pixel, {
+        layerFilter: layer => layer === markerLayer, hitTolerance: 6,
+      }) ? "pointer" : "";
+    });
+    const resizeObserver = new ResizeObserver(() => {
+      map.updateSize();
+      if (!selectedRef.current && !previousView.current && !activeDistrictRef.current && (map.getView().getZoom() ?? 10) < 9) {
+        map.getView().fit(transformExtent(bundle.bounds, "EPSG:4326", "EPSG:3857"), {
+          padding: viewPadding(map), maxZoom: 10,
+        });
+      }
+    });
     resizeObserver.observe(targetRef.current);
     return () => {
       resizeObserver.disconnect();
@@ -333,7 +396,14 @@ export default function MapCanvas({
       .map(([, feature]) => feature);
     if (removals.length) source.removeFeatures(removals);
     if (additions.length) source.addFeatures(additions);
-  }, [objects]);
+    // Keep search results reachable after the user has panned away.
+    const map = mapRef.current;
+    if (!map || !nextIds.size || selectedRef.current !== null || activeDistrictRef.current) return;
+    const view = map.getView();
+    if (!source.getFeaturesInExtent(view.calculateExtent()).length) {
+      view.fit(source.getExtent()!, { padding: viewPadding(map), maxZoom: 12, duration: motion() });
+    }
+  }, [objects, bundle]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -343,38 +413,57 @@ export default function MapCanvas({
     mapLayers[2]?.setVisible(layers.districts);
     mapLayers[3]?.setVisible(layers.districts);
     mapLayers[4]?.setVisible(layers.settlements);
-  }, [layers]);
+  }, [layers, bundle]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     map.getLayers().item(2)?.changed();
     map.getLayers().item(3)?.changed();
-    if (!activeDistrict || !bundle?.districts?.features) return;
+    if (!bundle || selectedRef.current !== null) return;
+    if (!activeDistrict) {
+      map.getView().fit(transformExtent(bundle.bounds, "EPSG:4326", "EPSG:3857"), {
+        padding: viewPadding(map), maxZoom: 10,
+      });
+      return;
+    }
+    if (!bundle.districts?.features) return;
     const feature = bundle.districts.features.find((item) => String(item.properties?.name || "") === activeDistrict);
     if (!feature) return;
     const geometry = new GeoJSON().readGeometry(feature.geometry, { featureProjection: "EPSG:3857" });
     if (!geometry) return;
     map.getView().fit(geometry.getExtent(), {
-      duration: 500,
+      duration: motion(),
       easing: easeOut,
       maxZoom: 9,
-      padding: [130, 390, 110, 380],
+      padding: viewPadding(map),
     });
   }, [activeDistrict, bundle]);
 
   useEffect(() => {
     const map = mapRef.current;
     map?.getLayers().item(5)?.changed();
-    if (!map || selectedId === null) return;
+    if (!map) return;
+    const view = map.getView();
+    if (selectedId === null) {
+      if (previousView.current) {
+        view.cancelAnimations();
+        view.animate({ ...previousView.current, duration: motion(), easing: easeOut });
+        previousView.current = null;
+      }
+      return;
+    }
+    const center = view.getCenter();
+    if (center && !previousView.current) previousView.current = { center, zoom: view.getZoom() || 7 };
     const objectFeature = objectSourceRef.current?.getFeatures().find(
       (feature) => (feature.get("object") as MapObject | undefined)?.db_id === selectedId,
     );
     const coordinates = objectFeature?.getGeometry()?.getCoordinates();
     if (coordinates) {
-      map.getView().animate({ center: coordinates, zoom: Math.max(map.getView().getZoom() || 7, 10), duration: 500, easing: easeOut });
+      view.cancelAnimations();
+      view.animate({ center: coordinates, zoom: Math.max(map.getView().getZoom() || 7, 12), duration: motion(), easing: easeOut });
     }
-  }, [selectedId]);
+  }, [selectedId, bundle]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -385,23 +474,24 @@ export default function MapCanvas({
   const zoomBy = (amount: number) => {
     const view = mapRef.current?.getView();
     if (!view) return;
-    view.animate({ zoom: Math.max(4, Math.min(19, (view.getZoom() || 7) + amount * 0.8)), duration: 500, easing: easeOut });
+    view.animate({ zoom: Math.max(4, Math.min(19, (view.getZoom() || 7) + amount * 0.8)), duration: motion(), easing: easeOut });
   };
 
   const resetView = () => {
     const map = mapRef.current;
     if (!map || !bundle?.bounds) return;
+    setClusterCandidates([]);
     map.getView().fit(transformExtent(bundle.bounds, "EPSG:4326", "EPSG:3857"), {
-      duration: 500,
+      duration: motion(),
       easing: easeOut,
-      padding: [90, 390, 48, 380],
-      maxZoom: 8,
+      padding: viewPadding(map),
+      maxZoom: 10,
     });
   };
 
   return (
     <div className="map-frame">
-      <div ref={targetRef} className="map-target" role="region" aria-label={`Карта объектов развития ЕАО, ${mapObjectCount} объектов с координатами`} />
+      <div ref={targetRef} className="map-target" tabIndex={0} role="region" aria-label={`Карта объектов развития ЕАО, ${mapObjectCount} объектов с координатами`} />
       <div className="map-controls" aria-label="Управление картой">
         <button type="button" aria-label="Увеличить масштаб" onClick={() => zoomBy(1)}><Plus size={18} weight="bold" /></button>
         <button type="button" aria-label="Уменьшить масштаб" onClick={() => zoomBy(-1)}><Minus size={18} weight="bold" /></button>

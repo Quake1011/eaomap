@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fnmatch
+import secrets
 import os
 import urllib.parse
 
@@ -14,6 +15,7 @@ from flask import (
     url_for,
 )
 
+from app.http_security import protect_http
 from app.admin_rules import DELETE_CONFIRM_WORD
 from app.audit_presentation import (
     format_audit_details,
@@ -101,7 +103,7 @@ def public_site_url() -> str:
 def create_app() -> Flask:
     dev_mode = is_dev_mode()
     app = Flask(__name__, template_folder="templates", static_folder="static")
-    app.secret_key = admin_secret()
+    app.secret_key = secrets.token_bytes(32) if dev_mode and not os.getenv("EAO_ADMIN_SECRET") else admin_secret()
     app.config.update(
         TEMPLATES_AUTO_RELOAD=dev_mode,
         SEND_FILE_MAX_AGE_DEFAULT=0 if dev_mode else None,
@@ -116,7 +118,8 @@ def create_app() -> Flask:
     initialize_database()
 
     frontend_origins = configured_frontend_origins()
-    frontend_origin_patterns = configured_frontend_origin_patterns()
+    protect_http(app, backend=True, public_origins=tuple(frontend_origins))
+    frontend_origin_patterns = configured_frontend_origin_patterns() if dev_mode else ()
     allow_cors_credentials = cors_allow_credentials()
 
     def is_public_cross_service_route(path: str) -> bool:

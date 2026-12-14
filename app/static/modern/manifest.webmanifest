@@ -1,15 +1,15 @@
 {
   "id": "/",
-  "name": "Карта развития ЕАО",
+  "name": "Карта проектов ЕАО",
   "short_name": "Карта ЕАО",
-  "description": "Интерактивная карта проектов и объектов развития Еврейской автономной области.",
+  "description": "Карта проектов команды «Единой России» в Еврейской автономной области. Поиск по району, направлению и году.",
   "lang": "ru-RU",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f2f6f4",
-  "theme_color": "#176b58",
+  "background_color": "#f3f6fb",
+  "theme_color": "#2e4ea4",
   "icons": [
     { "src": "/icons/eao-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icons/eao-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

@@ -8,6 +8,7 @@ import "./admin.css";
 import PrivacyInfo from "./PrivacyInfo";
 import PublicResults from "./PublicResults";
 import NotFoundPage from "./NotFoundPage";
+import "./atlas.css";
 
 const AdminApp = lazy(() => import("./AdminApp"));
 const pathname = window.location.pathname;

@@ -968,7 +968,7 @@ def _summary_from_object(item: dict[str, object]) -> dict[str, object]:
         "map_y": item.get("map_y"),
         "latitude": item.get("latitude"),
         "longitude": item.get("longitude"),
-        "photos_count": len(photos),
+        "photos_count": sum(map(_is_project_photo, photos)),
         "verification_status": item.get("verification_status", "unverified"),
         "coordinate_method": item.get("coordinate_method", "unknown"),
     }
@@ -1105,7 +1105,7 @@ def list_public_object_summaries() -> list[dict[str, object]]:
             "updated_at": row["updated_at"],
             "start_date": row["start_date"],
             "deadline": row["deadline"],
-            "photos_count": sum(1 for photo in photos if str(photo.get("src") or "").strip()),
+            "photos_count": sum(map(_is_project_photo, photos)),
             "latitude": row["latitude"],
             "longitude": row["longitude"],
             "coordinate_method": row["coordinate_method"] if "coordinate_method" in row.keys() else "unknown",
@@ -1911,6 +1911,13 @@ def get_object_stats() -> dict[str, object]:
     return {"total": total, "by_category": by_category, "by_status": by_status}
 
 
+def _is_project_photo(photo: object) -> bool:
+    if not isinstance(photo, dict) or str(photo.get("type", "image")).strip().lower() != "image":
+        return False
+    source = str(photo.get("src", "") or "").strip()
+    return bool(source) and not source.lower().startswith("/api/demo-photo/") and not DEMO_PHOTO_SOURCE_PATTERN.match(source)
+
+
 def _has_project_photo(photos_json: object) -> bool:
     if isinstance(photos_json, list):
         photos = photos_json
@@ -1921,13 +1928,7 @@ def _has_project_photo(photos_json: object) -> bool:
             return False
     if not isinstance(photos, list):
         return False
-    for photo in photos:
-        if not isinstance(photo, dict) or str(photo.get("type", "image")).strip().lower() != "image":
-            continue
-        source = str(photo.get("src", "") or "").strip()
-        if source and not source.lower().startswith("/api/demo-photo/") and not DEMO_PHOTO_SOURCE_PATTERN.match(source):
-            return True
-    return False
+    return any(map(_is_project_photo, photos))
 
 
 def list_poll_project_candidates() -> list[dict[str, object]]:
@@ -2291,6 +2292,7 @@ def add_object_feedback(
     stored_ip_hash = ip_hash or f"token:{client_token_hash}"
 
     with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
         object_row = connection.execute(
             "SELECT likes, dislikes, verification_status, coordinate_method FROM objects WHERE id = ?",
             (object_id,),

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import secrets
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 
 from app.data_access import (
     add_object_feedback,
@@ -25,7 +25,7 @@ FEEDBACK_CLIENT_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 2
 
 def _feedback_client_token() -> tuple[str, bool]:
     token = str(request.cookies.get(FEEDBACK_CLIENT_COOKIE_NAME, "")).strip()
-    if 16 <= len(token) <= 128:
+    if 24 <= len(token) <= 120 and token.isascii():
         return token, False
     return secrets.token_urlsafe(24), True
 
@@ -38,7 +38,7 @@ def _attach_feedback_cookie(response: Response, token: str, *, refresh: bool = F
             max_age=FEEDBACK_CLIENT_COOKIE_MAX_AGE,
             httponly=True,
             samesite="Lax",
-            secure=request.is_secure,
+            secure=request.is_secure or current_app.config["SESSION_COOKIE_SECURE"],
         )
     return response
 
@@ -108,7 +108,9 @@ def object_feedback(object_id: int) -> Response | tuple[Response, int]:
 @map_api.post("/api/objects/<int:object_id>/feedback")
 def object_feedback_vote(object_id: int) -> Response | tuple[Response, int]:
     token, created_token = _feedback_client_token()
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "invalid_vote"}), 400
     vote = str(payload.get("vote", "")).strip().lower()
     if vote not in {"like", "dislike"}:
         return jsonify({"error": "invalid_vote"}), 400

@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
+from app.settings import demo_data_enabled
 from app.database import COUNTED_COORDINATE_METHODS, DISTRICTS, db_cursor, hash_feedback_client_token, hash_feedback_ip, list_poll_project_candidates, utc_now_iso
 
 
@@ -241,6 +242,8 @@ def initialize_civic_schema(connection: sqlite3.Connection) -> None:
             WHERE kind = 'partner_support' AND status IN ('pending', 'confirmed') AND partner_key != '';
         """
     )
+    if "is_demo" not in {row[1] for row in connection.execute("PRAGMA table_info(quality_reviews)")}:
+        connection.execute("ALTER TABLE quality_reviews ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0 CHECK(is_demo IN (0, 1))")
     report_columns = {
         str(row[1]) for row in connection.execute("PRAGMA table_info(control_reports)").fetchall()
     }
@@ -751,6 +754,12 @@ def _page_values(page: int, page_size: int) -> tuple[int, int]:
     return safe_page, safe_size
 
 
+def _review_scope(project: sqlite3.Row) -> str:
+    if project["verification_status"] == "demo" or project["coordinate_method"] == "demo":
+        return "demo" if demo_data_enabled() else "hidden"
+    return str(project["verification_status"])
+
+
 def get_object_reviews(
     object_id: int,
     *,
@@ -759,11 +768,17 @@ def get_object_reviews(
     client_hash = _client_hash(client_token)
     with db_cursor() as connection:
         project = connection.execute(
-            "SELECT verification_status FROM objects WHERE id = ?", (object_id,)
+            "SELECT verification_status, coordinate_method FROM objects WHERE id = ?", (object_id,)
         ).fetchone()
         if not project:
             return None
-        if str(project["verification_status"] or "") != "verified":
+        scope = _review_scope(project)
+        if scope == "hidden":
+            return None
+        is_demo = int(scope == "demo")
+        if is_demo and client_hash:
+            client_hash = "demo:" + client_hash
+        if scope not in {"verified", "demo"}:
             return {
                 "count": 0,
                 "average": 0.0,
@@ -774,18 +789,18 @@ def get_object_reviews(
         aggregate = connection.execute(
             """
             SELECT COUNT(*) AS count, ROUND(AVG(rating), 1) AS average
-            FROM quality_reviews WHERE object_id = ? AND status = 'approved'
+            FROM quality_reviews WHERE object_id = ? AND is_demo = ? AND status = 'approved'
             """,
-            (object_id,),
+            (object_id, is_demo),
         ).fetchone()
         rows = connection.execute(
             """
             SELECT rating, body, created_at
             FROM quality_reviews
-            WHERE object_id = ? AND status = 'approved'
+            WHERE object_id = ? AND is_demo = ? AND status = 'approved'
             ORDER BY created_at DESC, id DESC LIMIT 5
             """,
-            (object_id,),
+            (object_id, is_demo),
         ).fetchall()
         own_review = connection.execute(
             "SELECT status FROM quality_reviews WHERE object_id = ? AND client_hash = ?",
@@ -816,12 +831,19 @@ def submit_object_review(
     if not client_hash:
         raise ValueError("feedback_client_required")
     with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
         project = connection.execute(
-            "SELECT verification_status FROM objects WHERE id = ?", (object_id,)
+            "SELECT verification_status, coordinate_method FROM objects WHERE id = ?", (object_id,)
         ).fetchone()
         if not project:
             return None
-        if str(project["verification_status"] or "") != "verified":
+        scope = _review_scope(project)
+        if scope == "hidden":
+            return None
+        is_demo = int(scope == "demo")
+        if is_demo and client_hash:
+            client_hash = "demo:" + client_hash
+        if scope not in {"verified", "demo"}:
             return "object_not_verified", {
                 "status": "unavailable",
                 "message": "Оценки доступны только для объектов с подтверждённым источником.",
@@ -856,10 +878,10 @@ def submit_object_review(
         connection.execute(
             """
             INSERT INTO quality_reviews
-                (object_id, rating, body, status, client_hash, ip_hash, created_at, updated_at)
-            VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
+                (object_id, rating, body, status, client_hash, ip_hash, created_at, updated_at, is_demo)
+            VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)
             """,
-            (object_id, rating, body, client_hash, ip_hash, now, now),
+            (object_id, rating, body, client_hash, ip_hash, now, now, is_demo),
         )
     return "created", {"status": "pending", "message": "Отзыв отправлен на проверку."}
 
@@ -885,15 +907,18 @@ def list_admin_reviews(
         ).fetchone()[0])
         rows = connection.execute(
             """
-            SELECT r.id, r.object_id, r.rating, r.body, r.status, r.created_at,
+            SELECT r.id, r.object_id, r.rating, r.body, r.status, r.created_at, r.is_demo, o.coordinate_method,
                    r.admin_response, o.name AS object_name, o.locality, o.district,
-                   o.verification_status AS object_verification_status
+                   o.verification_status, o.verification_status AS object_verification_status
             FROM quality_reviews r JOIN objects o ON o.id = r.object_id
             """ + where + " ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
             [*values, safe_size, (safe_page - 1) * safe_size],
         ).fetchall()
     return {
-        "rows": [dict(row) for row in rows],
+        "rows": [
+            {**dict(row), "can_publish": _review_scope(row) == ("demo" if row["is_demo"] else "verified")}
+            for row in rows
+        ],
         "pagination": {
             "page": safe_page, "page_size": safe_size, "total_items": total,
             "total_pages": max(1, (total + safe_size - 1) // safe_size),
@@ -908,18 +933,21 @@ def moderate_object_review(
         raise ValueError("invalid_review_status")
     now = utc_now_iso()
     with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            """SELECT o.verification_status, o.coordinate_method, r.is_demo
+               FROM quality_reviews r JOIN objects o ON r.object_id = o.id WHERE r.id = ?""",
+            (review_id,),
+        ).fetchone()
+        if not row or (status == "approved" and _review_scope(row) != ("demo" if row["is_demo"] else "verified")):
+            return None
         cursor = connection.execute(
             """
             UPDATE quality_reviews
             SET status = ?, admin_response = ?, updated_at = ?, moderated_at = ?, moderated_by = ?
-            WHERE id = ? AND (
-                ? != 'approved' OR EXISTS (
-                    SELECT 1 FROM objects o
-                    WHERE o.id = quality_reviews.object_id AND o.verification_status = 'verified'
-                )
-            )
+            WHERE id = ?
             """,
-            (status, response[:1200], now, now, admin_id, review_id, status),
+            (status, response[:1200], now, now, admin_id, review_id),
         )
         if cursor.rowcount == 0:
             return None
@@ -1861,7 +1889,7 @@ def get_public_annual_results() -> list[dict[str, Any]]:
                    ROUND(AVG(r.rating), 2) AS average_rating
             FROM quality_reviews r
             JOIN objects o ON o.id = r.object_id
-            WHERE r.status = 'approved' AND o.verification_status = 'verified'
+            WHERE r.status = 'approved' AND r.is_demo = 0 AND o.verification_status = 'verified' AND o.coordinate_method != 'demo'
             GROUP BY SUBSTR(r.created_at, 1, 4)
             """
         ).fetchall()
@@ -1960,8 +1988,8 @@ def get_admin_engagement_summary() -> dict[str, Any]:
             """
             SELECT COUNT(*) AS total,
                    SUM(CASE WHEN r.status = 'pending' THEN 1 ELSE 0 END) AS pending,
-                   SUM(CASE WHEN r.status = 'approved' AND o.verification_status = 'verified' THEN 1 ELSE 0 END) AS approved,
-                   ROUND(AVG(CASE WHEN r.status = 'approved' AND o.verification_status = 'verified' THEN r.rating END), 1) AS average
+                   SUM(CASE WHEN r.status = 'approved' AND r.is_demo = 0 AND o.verification_status = 'verified' AND o.coordinate_method != 'demo' THEN 1 ELSE 0 END) AS approved,
+                   ROUND(AVG(CASE WHEN r.status = 'approved' AND r.is_demo = 0 AND o.verification_status = 'verified' AND o.coordinate_method != 'demo' THEN r.rating END), 1) AS average
             FROM quality_reviews r
             JOIN objects o ON o.id = r.object_id
             """

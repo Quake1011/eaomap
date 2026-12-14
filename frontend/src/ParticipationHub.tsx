@@ -54,6 +54,8 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
   const [polls, setPolls] = useState<PublicPoll[]>([]);
   const [pollSelections, setPollSelections] = useState<Record<number, number>>({});
   const [pollsLoading, setPollsLoading] = useState(true);
+  const [pollsError, setPollsError] = useState("");
+  const [pollsReload, setPollsReload] = useState(0);
   const [busyPollId, setBusyPollId] = useState<number | null>(null);
   const [ideas, setIdeas] = useState<PublicIdea[]>([]);
   const [ideasLoading, setIdeasLoading] = useState(true);
@@ -98,11 +100,12 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
 
   useEffect(() => {
     setPollsLoading(true);
+    setPollsError("");
     fetchPublicPolls()
       .then(setPolls)
-      .catch((reason: unknown) => setError(readableError(reason)))
+      .catch((reason: unknown) => setPollsError(readableError(reason)))
       .finally(() => setPollsLoading(false));
-  }, []);
+  }, [pollsReload]);
 
   useEffect(() => {
     setIdeasLoading(true);
@@ -250,7 +253,7 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
     <div className="participation-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section ref={dialogRef} className="participation-dialog" role="dialog" aria-modal="true" aria-labelledby="participation-title" tabIndex={-1}>
         <header className="participation-header">
-          <div><span className="participation-eyebrow">Диалог о развитии области</span><h2 id="participation-title">Участие жителей</h2></div>
+          <h2 id="participation-title">Участие жителей</h2>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={19} /></button>
         </header>
         <div className="participation-tabs" role="tablist" aria-label="Инструменты участия">
@@ -260,9 +263,14 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
         {notice && <p className="participation-alert is-success" role="status"><Check size={16} />{notice}</p>}
 
         <div className="participation-content" id="participation-panel-polls" role="tabpanel" aria-labelledby="participation-tab-polls" tabIndex={0} hidden={tab !== "polls"}>
-            <p className="participation-intro">Выберите проект, который стоит рассмотреть для благоустройства. В каждом опросе можно оставить один голос.</p>
-            {pollsLoading ? <div className="participation-empty"><SpinnerGap className="spin" size={21} /> Загружаем голосования</div> : polls.length === 0 ? (
-              <div className="participation-empty"><span className="participation-empty-mark">—</span><strong>Открытых голосований пока нет</strong><span>Когда появится новый опрос, он будет доступен здесь.</span></div>
+            {pollsLoading ? <div className="participation-empty"><SpinnerGap className="spin" size={21} /> Загружаем голосования</div> : pollsError ? (
+              <div className="participation-empty is-error" role="alert">
+                <strong>Не удалось загрузить голосования</strong>
+                <span>{pollsError}</span>
+                <button className="participation-secondary" type="button" onClick={() => setPollsReload(count => count + 1)}>Повторить</button>
+              </div>
+            ) : polls.length === 0 ? (
+              <p className="participation-empty">Сейчас нет открытых голосований.</p>
             ) : polls.map((poll) => (
               <article className="participation-poll" key={poll.id}>
                 <div className="participation-poll-heading"><span>ОПРОС</span><small>{poll.total_votes} {poll.total_votes === 1 ? "голос" : "голосов"}</small></div>
@@ -287,7 +295,7 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
                 </button>
               </article>
             ))}
-            <small className="participation-footnote">Результаты показывают количество голосов, принятых платформой. Это не официальный опрос органов власти.</small>
+            {polls.length > 0 && <small className="participation-footnote">В каждом опросе можно проголосовать один раз. Голосования не имеют статуса официальных опросов органов власти.</small>}
         </div>
 
         <div className="participation-content" id="participation-panel-idea" role="tabpanel" aria-labelledby="participation-tab-idea" tabIndex={0} hidden={tab !== "idea"}>
@@ -309,7 +317,7 @@ function ParticipationHub({ initialObject, initialTab = "polls", onClose }: Prop
             {ideasLoading ? <div className="participation-empty"><SpinnerGap className="spin" size={21} /> Загружаем идеи</div> : ideasError ? (
               <div className="participation-empty is-error"><strong>Не удалось загрузить идеи</strong><span>{ideasError}</span><button className="participation-secondary" type="button" onClick={() => setIdeasReload((count) => count + 1)}>Повторить</button></div>
             ) : ideas.length === 0 ? (
-              <div className="participation-empty"><span className="participation-empty-mark"><Lightbulb size={19} /></span><strong>Опубликованных идей пока нет</strong><span>Предложения появятся после проверки модератором.</span></div>
+              <p className="participation-empty">Опубликованных идей пока нет.</p>
             ) : ideas.map((idea) => {
               const stateLabel = idea.status === "open" ? "Сбор голосов" : idea.status === "implemented" ? "Реализована" : "Голосование завершено";
               return <article className="participation-idea" key={idea.id}>

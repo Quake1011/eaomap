@@ -12,7 +12,8 @@ def run_service(app: Flask, name: str, *, port: int | None = None) -> None:
         app.run(
             host=host,
             port=listen_port,
-            debug=True,
+            debug=False,
+            use_debugger=False,
             use_reloader=False,
         )
         return
