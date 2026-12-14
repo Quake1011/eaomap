@@ -1,6 +1,7 @@
 services:
   db:
-    build: .
+    image: eao-map:release
+    pull_policy: never
     command: python -m app.db_service
     environment:
       DB_HOST: 0.0.0.0
@@ -24,7 +25,8 @@ services:
       start_period: 15s
 
   backend:
-    build: .
+    image: eao-map:release
+    pull_policy: never
     command: python -m app.backend_service
     depends_on:
       db:
@@ -57,7 +59,8 @@ services:
       start_period: 20s
 
   frontend:
-    build: .
+    image: eao-map:release
+    pull_policy: never
     command: python -m app.frontend_service
     depends_on:
       backend:

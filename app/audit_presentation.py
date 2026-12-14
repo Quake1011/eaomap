@@ -12,6 +12,7 @@ AUDIT_ACTION_LABELS = {
     "object_delete": "Удаление объекта",
     "category_create": "Создание категории",
     "category_rename": "Переименование категории",
+    "category_style": "Оформление категории",
     "category_delete": "Удаление категории",
     "map_regenerate": "Пересборка карты",
     "public_feedback_vote": "Публичное голосование",

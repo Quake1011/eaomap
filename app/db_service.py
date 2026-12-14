@@ -74,6 +74,7 @@ ALLOWED_CALLS: dict[str, Callable[..., Any]] = {
     "delete_admin_account": database.delete_admin_account,
     "list_audit_log": database.list_audit_log,
     "list_categories": database.list_categories,
+    "list_category_styles": database.list_category_styles,
     "list_categories_with_usage": database.list_categories_with_usage,
     "list_objects": database.list_objects,
     "list_public_object_summaries": database.list_public_object_summaries,

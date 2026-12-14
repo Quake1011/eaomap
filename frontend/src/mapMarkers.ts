@@ -1,6 +1,7 @@
 import Icon from "ol/style/Icon.js";
 import type { MapObject } from "./api";
-import { symbolFor } from "./projectSymbols";
+import type { makeSymbolLookup } from "./categoryDesign";
+type SymbolLookup = ReturnType<typeof makeSymbolLookup>;
 
 export function groupByCategory(items: MapObject[]) {
   const counts = new Map<string, number>();
@@ -28,7 +29,7 @@ function markerCanvas(radius: number) {
   return ctx;
 }
 
-export function projectMarker(name: string, selected: boolean) {
+export function projectMarker(name: string, selected: boolean, symbolFor: SymbolLookup) {
   const { color, path } = symbolFor(name);
   const radius = selected ? 22 : 17;
   const ctx = markerCanvas(radius);
@@ -51,7 +52,7 @@ export function projectMarker(name: string, selected: boolean) {
   return new Icon({ img: ctx.canvas, scale: .5 });
 }
 
-export function clusterMarker(items: MapObject[]) {
+export function clusterMarker(items: MapObject[], symbolFor: SymbolLookup) {
   const groups = groupByCategory(items);
   const radius = Math.min(26, 18 + Math.log2(items.length) * 1.4);
   const ctx = markerCanvas(radius);

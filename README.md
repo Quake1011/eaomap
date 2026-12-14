@@ -123,7 +123,7 @@ docker compose up --build
 - `8001` — backend
 - `8002` — db-service
 
-`docker-compose.yml` предназначен для локальной разработки. Production-запуск с WSGI-сервером, HTTPS-прокси, обязательными секретами и сохранением SQLite описан в [руководстве по развёртыванию](docs/deployment.md); его Compose-файл — `docker-compose.prod.yml`.
+`docker-compose.yml` предназначен для локальной разработки. Для обновления VPS запустите на компьютере разработчика `python deploy/release.py --deploy`. На сервер передаются готовый образ и `docker-compose.prod.yml`. Подготовка окружения, проверка и откат описаны в [руководстве по развёртыванию](docs/deployment.md).
 
 ## База данных
 

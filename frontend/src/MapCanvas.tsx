@@ -1,3 +1,5 @@
+import {geometry as shapeGeometry, territoryStyle, type Shape} from "./territory";
+import { useSymbolFor } from "./categoryDesign";
 import { useEffect, useRef, useState } from "react";
 import Feature from "ol/Feature.js";
 import OLMap from "ol/Map.js";
@@ -48,6 +50,8 @@ type Preview = { x: number; y: number; below: boolean; items: MapObject[] };
 type MapCanvasProps = {
   objects: MapObject[];
   selectedId: number | null;
+  territory?:Shape[];
+  territoryColor?:string;
   bundle: MapBundle | null;
   layers: MapSettings;
   dark: boolean;
@@ -62,6 +66,7 @@ type MapCanvasProps = {
 export default function MapCanvas({
   objects,
   selectedId,
+  territory, territoryColor,
   bundle,
   layers,
   dark,
@@ -71,6 +76,7 @@ export default function MapCanvas({
   onSelect,
   onTileError,
 }: MapCanvasProps) {
+  const symbolFor = useSymbolFor();
   const targetRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<OLMap | null>(null);
   const objectSourceRef = useRef<VectorSource<Feature<Point>> | null>(null);
@@ -254,7 +260,7 @@ export default function MapCanvas({
         const member = selected || members[0];
         const name = member.get("object").category;
         const key = String(Boolean(selected)) + name;
-        if (!icons.has(key)) icons.set(key, projectMarker(name, Boolean(selected)));
+        if (!icons.has(key)) icons.set(key, projectMarker(name, Boolean(selected), symbolFor));
         const style = new Style({
           geometry: member.getGeometry(),
           image: icons.get(key),
@@ -264,7 +270,7 @@ export default function MapCanvas({
         return style;
       }
       const style = new Style({
-        image: clusterMarker(members.map(member => member.get("object"))),
+        image: clusterMarker(members.map(member => member.get("object")), symbolFor),
         text: new Text({
           text: String(members.length),
           font: "800 14px Manrope, sans-serif",
@@ -451,7 +457,7 @@ export default function MapCanvas({
       mapRef.current = null;
       objectSourceRef.current = null;
     };
-  }, [bundle]);
+  }, [bundle, symbolFor]);
 
   useEffect(() => {
     const source = objectSourceRef.current;
@@ -552,6 +558,26 @@ export default function MapCanvas({
       view.animate({ center: coordinates, zoom: Math.max(map.getView().getZoom() || 7, 12), duration: motion(), easing: easeOut });
     }
   }, [selectedId, bundle]);
+
+  useEffect(()=>{
+    const map=mapRef.current;
+    if(!map || !selectedId || !territory?.length)return;
+    const source=new VectorSource({features:territory.map(s=>new Feature(shapeGeometry(s)))});
+    const layer=new VectorLayer({source,style:territoryStyle(territoryColor),zIndex:7});
+    map.addLayer(layer);
+    const view=map.getView();
+    const fit=(duration:number)=>{
+      const [width,height]=map.getSize()||[0,0];
+      if(!width||!height)return;
+      const padding=height<420?[22,25,32,25]:viewPadding(map);
+      view.cancelAnimations();
+      view.fit(source.getExtent()!,{padding,maxZoom:18,duration});
+    };
+    const resize=()=>fit(0);
+    map.on("change:size",resize);
+    fit(motion());
+    return ()=>{map.un("change:size",resize);map.removeLayer(layer)};
+  },[selectedId,territory,territoryColor,bundle,symbolFor]);
 
   const zoomBy = (amount: number) => {
     const view = mapRef.current?.getView();

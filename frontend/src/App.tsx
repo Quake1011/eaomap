@@ -1,3 +1,5 @@
+import {BookmarkButton, SavedProjects, useBookmarks} from "./ProjectTools";
+import { CategorySymbols, makeSymbolLookup } from "./categoryDesign";
 import MediaViewer from "./MediaViewer";
 import { BrandLoader } from "./BrandLoader";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
@@ -18,7 +20,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import MapGuide from "./MapGuide";
-import { CategoryBar, CategoryBadge, StatusIcon } from "./projectSymbols";
+import { CategoryBar, CategoryList, CategoryBadge, StatusIcon } from "./projectSymbols";
 import { AtlasMark } from "./AtlasMark";
 import { ThemePicker, useDarkTheme } from "./SiteTheme";
 import { LayerPanel, useMapSettings } from "./MapSettings";
@@ -40,6 +42,8 @@ import ParticipationHub from "./ParticipationHub";
 import VisitorConsent from "./VisitorConsent";
 import InstallAppButton from "./InstallAppButton";
 import useDialogFocus from "./useDialogFocus";
+const PrintProject = lazy(()=>import("./PrintProject"));
+const ProjectPassport = lazy(()=>import("./ProjectPassport"));
 const MapCanvas = lazy(() => import("./MapCanvas"));
 
 type LoadState = "loading" | "ready" | "error";
@@ -183,6 +187,10 @@ function App() {
   const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLElement>(null);
   const [objects, setObjects] = useState<MapObject[]>([]);
+  const bookmarks=useBookmarks(objects);
+  const [savedOpen,setSavedOpen]=useState(false);
+  const [printing,setPrinting]=useState(false);
+  const [symbolFor, setSymbolFor] = useState(() => makeSymbolLookup([]));
   const [categoryCatalog, setCategoryCatalog] = useState<string[]>([]);
   const objectCatalogRef = useRef<HTMLElement | null>(null);
   const [dataset, setDataset] = useState<DatasetReadiness | null>(null);
@@ -202,6 +210,9 @@ function App() {
   const [category, setCategory] = useState(initialCategory);
   const [statusGroup, setStatusGroupFilter] = useState<StatusGroup | "">(initialStatusGroupValue);
   const [localityFilter, setLocalityFilter] = useState(initialParams.current.get("locality") || "");
+  const [programFilter,setProgramFilter]=useState(initialParams.current.get("program")||"");
+  const [conditionFilter,setConditionFilter]=useState(initialParams.current.get("condition")||"");
+  const [contentFilter,setContentFilter]=useState(initialParams.current.get("content")||"");
   const [yearFilter, setYearFilter] = useState(initialParams.current.get("year") || "");
   const [exactStatusFilter, setExactStatusFilter] = useState(initialParams.current.get("exact_status") || "");
   const [stageFilter, setStageFilter] = useState(initialParams.current.get("stage") || "");
@@ -234,7 +245,7 @@ function App() {
       : "",
   );
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(() => [
-    "locality", "exact_status", "stage", "progress", "verification", "responsible", "supervisor", "customer", "contractor", "source", "tag", "photos", "coordinates",
+    "program", "condition", "content", "locality", "exact_status", "stage", "progress", "verification", "responsible", "supervisor", "customer", "contractor", "source", "tag", "photos", "coordinates",
   ].some((key) => Boolean(initialParams.current.get(key))));
   const [visibleObjectLimit, setVisibleObjectLimit] = useState(OBJECT_BATCH_SIZE);
   const [sortDescending, setSortDescending] = useState(false);
@@ -265,6 +276,7 @@ function App() {
     Promise.all([fetchPublicObjects(controller.signal), fetchMapBundle(controller.signal)])
       .then(([response, mapData]) => {
         setObjects(uniqueObjectsById(response.objects));
+        setSymbolFor(() => makeSymbolLookup(response.category_styles || []));
         setCategoryCatalog(response.categories || []);
         setDataset(response.dataset || null);
         setBundle(mapData);
@@ -310,6 +322,9 @@ function App() {
   const localities = useMemo(() => uniqueFacetValues(objects.map((item) => item.locality)), [objects]);
   const years = useMemo(() => uniqueFacetValues(objects.map((item) => item.year)), [objects]);
   const exactStatuses = useMemo(() => uniqueFacetValues(objects.map((item) => item.status)), [objects]);
+  const timelineYears=years.filter(y=>/^\d{4}$/.test(y)).sort();
+  const programs=useMemo(()=>uniqueFacetValues(objects.map(item=>item.program)),[objects]);
+  const conditions=useMemo(()=>uniqueFacetValues(objects.map(item=>item.condition)),[objects]);
   const stages = useMemo(() => uniqueFacetValues(objects.map((item) => item.stage)), [objects]);
   const responsibles = useMemo(() => uniqueFacetValues(objects.map((item) => item.responsible)), [objects]);
   const supervisors = useMemo(() => uniqueFacetValues(objects.map((item) => item.supervisor)), [objects]);
@@ -331,6 +346,10 @@ function App() {
     const matches = objects.filter((item) => {
       if (district && item.district !== district) return false;
       if (localityFilter && item.locality !== localityFilter) return false;
+      if (programFilter && item.program!==programFilter) return false;
+      if (conditionFilter && item.condition!==conditionFilter) return false;
+      if (contentFilter==="territory" && !item.has_territory) return false;
+      if (contentFilter==="history" && !item.has_history) return false;
       if (yearFilter && String(item.year ?? "") !== yearFilter) return false;
       if (exactStatusFilter && item.status !== exactStatusFilter) return false;
       if (stageFilter && item.stage !== stageFilter) return false;
@@ -390,10 +409,19 @@ function App() {
     });
     return { objects: matches, scores };
   }, [
-    objects, query, district, localityFilter, yearFilter, exactStatusFilter, stageFilter, verificationFilter,
+    objects, query, district, localityFilter, yearFilter, programFilter, conditionFilter, contentFilter, exactStatusFilter, stageFilter, verificationFilter,
     progressFilter, responsibleFilter, supervisorFilter, customerFilter, contractorFilter, sourceFilter, tagFilter, photoFilter, coordinateFilter,
   ]);
   const contextualObjects = contextualSearch.objects;
+  const [directionsOpen, setDirectionsOpen] = useState(false);
+  const allCategoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of contextualObjects) {
+      const key = categoryFilterKey(item.category);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [contextualObjects]);
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of contextualObjects) {
@@ -453,6 +481,7 @@ function App() {
     if (!selected) previousProject.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const requestId = detailRequestRef.current + 1;
     detailRequestRef.current = requestId;
+    bookmarks.seen(item);
     setSelected(item);
     setDetail(item);
     setGalleryIndex(0);
@@ -512,6 +541,7 @@ function App() {
     setStatusGroupFilter("");
     setLocalityFilter("");
     setYearFilter("");
+    setProgramFilter(""); setConditionFilter(""); setContentFilter("");
     setExactStatusFilter("");
     setStageFilter("");
     setProgressFilter("");
@@ -528,6 +558,7 @@ function App() {
     setVisibleObjectLimit(OBJECT_BATCH_SIZE);
   };
   const advancedFilterCount = [
+    programFilter, conditionFilter, contentFilter,
     localityFilter, exactStatusFilter, stageFilter, progressFilter, verificationFilter, responsibleFilter, supervisorFilter,
     customerFilter, contractorFilter, sourceFilter, tagFilter, photoFilter, coordinateFilter,
   ].filter(Boolean).length;
@@ -571,7 +602,7 @@ function App() {
     listRef.current?.scrollTo(0, 0);
   }, [
     sortDescending,
-    query, district, category, statusGroup, localityFilter, yearFilter, exactStatusFilter, stageFilter,
+    query, district, category, statusGroup, localityFilter, yearFilter, programFilter, conditionFilter, contentFilter, exactStatusFilter, stageFilter,
     progressFilter, verificationFilter, responsibleFilter, supervisorFilter, customerFilter, contractorFilter, sourceFilter, tagFilter,
     photoFilter, coordinateFilter,
   ]);
@@ -598,6 +629,7 @@ function App() {
       status_group: statusGroup || "all",
       locality: localityFilter,
       year: yearFilter,
+      program: programFilter, condition:conditionFilter, content:contentFilter,
       exact_status: exactStatusFilter,
       stage: stageFilter,
       progress: progressFilter,
@@ -619,7 +651,7 @@ function App() {
     url.searchParams.delete("status");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, [
-    loadState, query, district, category, statusGroup, localityFilter, yearFilter, exactStatusFilter, stageFilter,
+    loadState, query, district, category, statusGroup, localityFilter, yearFilter, programFilter, conditionFilter, contentFilter, exactStatusFilter, stageFilter,
     progressFilter, verificationFilter, responsibleFilter, supervisorFilter, customerFilter, contractorFilter, sourceFilter, tagFilter,
     photoFilter, coordinateFilter, selected,
   ]);
@@ -639,7 +671,23 @@ function App() {
     </label>
   );
 
+  const orderedDirections = useMemo(() => {
+    function rank(name: string) {
+      const key = categoryFilterKey(name);
+      if (categoryCounts.has(key)) return 0;
+      return allCategoryCounts.has(key) || name === category ? 1 : 2;
+    }
+    return [...categories].sort((a, b) => rank(a) - rank(b));
+  }, [categories, categoryCounts, allCategoryCounts, category]);
+  const directionProps = {
+    categories: orderedDirections, active: category,
+    countFor: (name:string) => categoryCounts.get(categoryFilterKey(name)) || 0,
+    allStatusesCount: (name:string) => allCategoryCounts.get(categoryFilterKey(name)) || 0,
+    showAllStatuses: (name:string) => { chooseStatus(""); setCategory(name); },
+    onChange: setCategory,
+  };
   return (
+    <CategorySymbols.Provider value={symbolFor}>
     <main data-base={mapLayers.base}
       className={`map-workspace atlas${panelOpen ? " catalog-open" : ""}${selected ? " showing-project" : ""}`}>
       <a className="skip-link" href="#object-catalog" onClick={skipToCatalog}>Перейти к списку объектов</a>
@@ -647,6 +695,8 @@ function App() {
         <MapCanvas
           objects={filteredObjects}
           selectedId={selected?.db_id ?? null}
+          territory={detail && detail.db_id===selected?.db_id ? detail.passport?.shapes : undefined}
+          territoryColor={selected ? symbolFor(selected.category).color : undefined}
           bundle={bundle}
           layers={mapLayers}
           dark={dark}
@@ -678,6 +728,9 @@ function App() {
             <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)} aria-label="Меню"><List size={23}/></button>
             <div className="nav-popover" hidden={!menuOpen}>
               <ThemePicker/>
+              <button type="button" className="saved-trigger" onClick={()=>{setMenuOpen(false);setSavedOpen(true)}}>
+                Избранное · {bookmarks.items.length}{bookmarks.count?" · Обновлено "+bookmarks.count:""}
+              </button>
               <a className="mobile-results" href="/results">Результаты проектов</a>
               <a href="https://proekty.er.ru/regions/evreiskaya-avtonomnaya-oblast" target="_blank" rel="noreferrer">Партпроекты в регионе <ArrowSquareOut size={16}/></a>
               <a href="https://np.er.ru/" target="_blank" rel="noreferrer">Народная программа <ArrowSquareOut size={16}/></a>
@@ -705,11 +758,7 @@ function App() {
       </div>
       {statusChoice}
       {!selected && loadState === "ready" && objects.length > 0 && (
-        <CategoryBar categories={categories} active={category}
-          countFor={name => categoryCounts.get(categoryFilterKey(name)) || 0}
-          allStatusesCount={name => contextualObjects.filter(item => categoryFilterKey(item.category) === categoryFilterKey(name)).length}
-          showAllStatuses={name => { chooseStatus(""); setCategory(name); }}
-          onChange={setCategory}/>
+        <CategoryBar {...directionProps}/>
       )}
       <button className="open-catalog" type="button" onClick={() => { setLayerMenuOpen(false); setPanelOpen(true); }} aria-controls="object-catalog" aria-expanded={panelOpen}>
         <ListBullets size={21}/><span>Список проектов{category && <small>{category}</small>}</span><b>{total}</b>
@@ -735,17 +784,11 @@ function App() {
                 {districts.map(value => <option key={value}>{value}</option>)}
               </select><CaretDown size={14}/>
             </label>
-            <label className="district-choice">
-              <span aria-hidden="true">{category || "Все направления"}</span>
-              <select aria-label="Направление" value={category} onChange={event => setCategory(event.target.value)}>
-                <option value="">Все направления</option>
-                {categories.map(value => {
-                  const key = categoryFilterKey(value);
-                  const count = categoryCounts.get(key) || 0;
-                  return <option key={key} value={value} disabled={!count && value !== category}>{value} · {count}</option>;
-                })}
-              </select><CaretDown size={14}/>
-            </label>
+            <button type="button" className="district-choice direction-filter" aria-haspopup="dialog"
+              aria-label={`Направление — ${category || "Все направления"}`} onClick={() => setDirectionsOpen(true)}>
+              <span>{category || "Все направления"}</span><CaretDown size={14}/>
+            </button>
+            {directionsOpen && <CategoryList {...directionProps} close={() => setDirectionsOpen(false)}/>}
           </div>
           {dataset?.is_demo_only && <p className="sample-note"><Info size={16}/>Демонстрационные данные</p>}
         </div>
@@ -781,6 +824,10 @@ function App() {
             </label>
           </div>
           <FacetSelect id="filter-year" label="Год" value={yearFilter} options={years} onChange={setYearFilter} />
+          {timelineYears.length>1&&<label className="year-scale"><span>Все годы</span>
+            <input type="range" min={0} max={timelineYears.length} value={timelineYears.indexOf(yearFilter)+1}
+              aria-label="Год проекта" aria-valuetext={yearFilter||"Все годы"} onChange={e=>setYearFilter(timelineYears[Number(e.target.value)-1]||"")}/>
+            <span>{yearFilter || timelineYears.at(-1)}</span></label>}
           <div className="map-facet-advanced-toggle-row">
             <button
               className="advanced-filter-toggle"
@@ -798,6 +845,13 @@ function App() {
           </div>
           {advancedFiltersOpen && (
             <div className="advanced-filter-grid" id="map-advanced-filters" aria-label="Дополнительные критерии поиска">
+              <FacetSelect id="filter-condition" label="Состояние объекта" value={conditionFilter} options={conditions} onChange={setConditionFilter}/>
+              <FacetSelect id="filter-program" label="Программа" value={programFilter} options={programs} onChange={setProgramFilter}/>
+              <label className="advanced-filter"><span>Содержание карточки</span>
+                <select value={contentFilter} onChange={e=>setContentFilter(e.target.value)}>
+                  <option value="">Любое</option><option value="territory">Есть границы</option><option value="history">Есть история</option>
+                </select>
+              </label>
               <FacetSelect id="filter-locality" label="Населённый пункт" value={localityFilter} options={localities} onChange={setLocalityFilter} />
               <FacetSelect id="filter-exact-status" label="Точный статус проекта" value={exactStatusFilter} options={exactStatuses} onChange={(value) => { setExactStatusFilter(value); if (value) setStatusGroupFilter(statusGroupFor(value)); }} />
               <FacetSelect id="filter-stage" label="Этап работ" value={stageFilter} options={stages} onChange={setStageFilter} />
@@ -950,6 +1004,7 @@ function App() {
           <button type="button" className="to-list" onClick={() => { closeDetails(); setPanelOpen(true); }}><CaretLeft size={17}/>К списку</button>
           <div className="detail-actions">
             {shareMessage && <small role="status">{shareMessage}</small>}
+            <BookmarkButton item={selected} list={bookmarks}/>
             <button className="icon-button" type="button" onClick={shareSelection} aria-label="Скопировать ссылку на объект" title="Скопировать ссылку"><LinkSimple size={16} /></button>
             <button className="icon-button" type="button" onClick={closeDetails} aria-label="Закрыть карточку"><X size={17} /></button>
           </div>
@@ -981,6 +1036,9 @@ function App() {
           {(detail?.verification_status || selected.verification_status) !== "demo" && (detail?.description || selected.description_preview) && (
             <p className="detail-description">{detail?.description || selected.description_preview}</p>
           )}
+          {detail&&detail.db_id===selected.db_id&&<Suspense fallback={<BrandLoader label="Загружаем паспорт"/>}>
+            <ProjectPassport item={detail} photos={photos} open={index=>{setGalleryIndex(index);setGalleryOpen(true)}}/>
+          </Suspense>}
           {photos.length > 0 && (
             <section className="photo-gallery" aria-label="Фото и видео объекта">
               <button className="photo-gallery-cover" type="button" onClick={() => setGalleryOpen(true)} aria-label={`Открыть ${photos[galleryIndex]?.type === "video" ? "видео" : "фото"}${currentPhotoStage ? `: ${currentPhotoStage.label.toLocaleLowerCase("ru")}` : " на весь экран"}`}>
@@ -1018,6 +1076,7 @@ function App() {
             </section>
           )}
           {beforePhoto && afterPhoto && <PhotoComparison key={`${selected.db_id}-${beforePhoto.src}-${afterPhoto.src}`} before={beforePhoto} after={afterPhoto} />}
+          {!detailLoading&&!detailError&&detail&&<button type="button" className="print-trigger" onClick={()=>setPrinting(true)}>Печать и QR-код</button>}
           <button className="report-object-button" type="button" onClick={() => setParticipationTab("report")}><ChatCircleDots size={15} /> Сообщить о проблеме</button>
           {detail?.verification_status && detail.verification_status !== "demo" && <div className={`object-source-state is-${detail.verification_status}`}>
             <strong>{detail.verification_status === "verified" ? "Источник подтверждён" : "Источник не подтверждён"}</strong>
@@ -1028,11 +1087,19 @@ function App() {
         </aside>
       )}
 
+      {savedOpen&&<SavedProjects list={bookmarks} close={()=>setSavedOpen(false)} open={item=>{
+        setSavedOpen(false);
+        if(!filteredObjects.some(o=>o.db_id===item.db_id))clearFilters();
+        setMapLayers(current=>({...current,mode:"points"}));
+        chooseObject(item);
+      }}/>}
+      {printing&&detail&&<Suspense fallback={<BrandLoader label="Готовим печать"/>}><PrintProject item={detail} close={()=>setPrinting(false)}/></Suspense>}
       {galleryOpen && photos[galleryIndex] && <MediaViewer items={photos} index={galleryIndex} select={setGalleryIndex}
         title={selected?.name || currentPhotoTitle} stage={currentPhotoStage?.label} close={closeGallery}/>}
       {participationTab && <ParticipationHub initialObject={selected} initialTab={participationTab} onClose={closeParticipation} />}
       {loadState === "error" && !panelOpen && <button type="button" className="retry-map" onClick={load}>Нет данных · Повторить</button>}
     </main>
+    </CategorySymbols.Provider>
   );
 }
 

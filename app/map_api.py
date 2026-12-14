@@ -10,7 +10,7 @@ from app.data_access import (
     get_object_reviews,
     get_public_data_readiness,
     get_public_object_feedback,
-    list_categories,
+    list_category_styles,
     list_public_object_summaries,
     log_audit_event,
 )
@@ -53,9 +53,11 @@ def _request_user_agent() -> str:
 
 @map_api.get("/api/public/objects")
 def public_objects() -> Response:
+    categories = list_category_styles()
     response = jsonify({
         "objects": list_public_object_summaries(),
-        "categories": list_categories(),
+        "categories": [item["name"] for item in categories],
+        "category_styles": categories,
         "dataset": get_public_data_readiness(),
     })
     response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"

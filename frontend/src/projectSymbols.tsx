@@ -1,27 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { CalendarBlank, CheckCircle, HardHat, PauseCircle, SquaresFour, X } from "@phosphor-icons/react";
+import { createPortal } from "react-dom";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { CalendarBlank, CheckCircle, HardHat, PauseCircle, SquaresFour, X, Check, MagnifyingGlass } from "@phosphor-icons/react";
 import { normalizeCategoryLabel, type StatusGroup } from "./mapPresentation";
 
-type SymbolInfo = { name: string; label: string; color: string; path: string };
-
-// One set of strokes for both the OpenLayers canvas and the catalogue.
-const themes: SymbolInfo[] = [
-  { name: "Дороги", label: "Дороги", color: "#425ba9", path: "M8 3 3 21 M16 3 21 21 M12 4v2 M12 10v3 M12 17v3" },
-  { name: "ЖКХ", label: "ЖКХ", color: "#087f9b", path: "M2 10 12 2l10 8 M5 8v13h14V8 M12 9c-1 2-3 4-3 6a3 3 0 0 0 6 0c0-2-2-4-3-6Z" },
-  { name: "Здравоохранение", label: "Медицина", color: "#d33150", path: "M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z" },
-  { name: "Культура", label: "Культура", color: "#8644ba", path: "M2 9 12 3l10 6H2Z M5 12v5 M12 12v5 M19 12v5 M3 20h18" },
-  { name: "Образование", label: "Образование", color: "#126cce", path: "M1.5 9 12 4l10.5 5L12 14Z M5 11v6q7 6 14 0v-6 M22 9v7" },
-  { name: "Общественные пространства", label: "Благоустройство", color: "#10835f", path: "M12 22V12m-3 1 3 3 3-3 M12 2a6 6 0 0 1 6 6c6 4 2 12-6 10C4 20 0 12 6 8a6 6 0 0 1 6-6Z" },
-  { name: "Спорт", label: "Спорт", color: "#c75b0a", path: "M3 9v6 M6 6v12 M6 12h12 M18 6v12 M21 9v6" },
-];
-const fallback = { color: "#556880", path: "M12 22s8-8 8-13a8 8 0 1 0-16 0c0 5 8 13 8 13Z M15 9a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z" };
-const byName = new Map(themes.map(theme => [normalizeCategoryLabel(theme.name), theme]));
-export function symbolFor(name: string): SymbolInfo {
-  return byName.get(normalizeCategoryLabel(name)) ?? { ...fallback, name, label: name || "Без категории" };
-}
+import { useSymbolFor } from "./categoryDesign";
 
 export function CategoryIcon({ name, size = 22 }: { name: string; size?: number }) {
-  const { path, color } = symbolFor(name);
+  const { path, color } = useSymbolFor()(name);
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
       stroke={color} strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round">
@@ -31,7 +16,7 @@ export function CategoryIcon({ name, size = 22 }: { name: string; size?: number 
 }
 
 export function CategoryBadge({ name }: { name: string }) {
-  return <span className="category-badge" title={name || "Без категории"} style={{ backgroundColor: symbolFor(name).color + "15" }}>
+  return <span className="category-badge" title={name || "Без категории"} style={{ backgroundColor: useSymbolFor()(name).color + "15" }}>
     <CategoryIcon name={name} />
   </span>;
 }
@@ -42,14 +27,76 @@ export function StatusIcon({ status }: { status: StatusGroup | "" }) {
   return <Mark className={"status-icon is-" + status} size={17} weight="fill" aria-hidden="true" />;
 }
 
-export function CategoryBar({ categories, active, countFor, allStatusesCount, onChange, showAllStatuses }: {
+export function CategoryDialog({title, close, children}: {title:string; close:()=>void; children:ReactNode}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const node = ref.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return createPortal(<dialog className="direction-dialog" ref={ref} aria-labelledby={titleId}
+    onKeyDown={event => {
+      if (event.key === "Escape") {event.stopPropagation(); event.preventDefault(); close();}
+    }}
+    onCancel={event => {event.preventDefault(); close();}}
+    onClick={event => {if (event.target === event.currentTarget) close();}}>
+    <div className="direction-inner">
+      <header><h2 id={titleId}>{title}</h2><button type="button" onClick={close} aria-label="Закрыть"><X size={21}/></button></header>
+      {children}
+    </div>
+  </dialog>,document.body);
+}
+
+type BarProps = {
   categories: string[];
   active: string;
   countFor: (category: string) => number;
   allStatusesCount: (category: string) => number;
   onChange: (category: string) => void;
   showAllStatuses: (category: string) => void;
-}) {
+};
+
+export function CategoryList({categories, active, countFor, allStatusesCount, onChange, showAllStatuses, close}: BarProps & {close:()=>void}) {
+  const [query, setQuery] = useState("");
+  const search = normalizeCategoryLabel(query);
+  const matches = categories.filter(name => normalizeCategoryLabel(name).includes(search));
+  const firstUnavailable = matches.findIndex(name => !allStatusesCount(name) && name !== active);
+  const select = (name:string, all = false) => {
+    (all ? showAllStatuses : onChange)(name);
+    close();
+  };
+  return <CategoryDialog title="Направления" close={close}>
+    <label className="direction-search"><MagnifyingGlass size={20}/>
+      <input type="search" placeholder="Поиск по названию" aria-label="Найти направление" value={query} onChange={event => setQuery(event.target.value)} />
+    </label>
+    <div className="direction-options">
+      {!search && <button type="button" aria-pressed={!active} onClick={() => select("")}>
+        <SquaresFour size={23}/><span>Все направления</span>{!active && <Check size={18}/>}
+      </button>}
+      {matches.map((name, index) => {
+        const chosen = normalizeCategoryLabel(active) === normalizeCategoryLabel(name);
+        const count = countFor(name);
+        const available = !count && allStatusesCount(name);
+        return <div key={name}>
+          {index === firstUnavailable && <p className="direction-unavailable">Нет проектов по выбранным условиям</p>}
+          <button type="button" aria-pressed={chosen} disabled={!chosen && !count && !available}
+          onClick={() => select(chosen ? "" : name, !!available && !chosen)}>
+          <CategoryIcon name={name}/><span>{name}
+            {!!available && !chosen && <small>Показать все статусы</small>}
+          </span>{chosen && <Check size={18}/>}<b>{available || count}</b>
+        </button></div>;
+      })}
+      {!matches.length && <p role="status">Ничего не найдено</p>}
+    </div>
+  </CategoryDialog>;
+}
+
+export function CategoryBar(props: BarProps) {
+  const {categories, active, countFor, allStatusesCount, onChange, showAllStatuses} = props;
+  const [open, setOpen] = useState(false);
+  const [width, setWidth] = useState(0);
+  const symbolFor = useSymbolFor();
   const [hint, setHint] = useState("");
   const dock = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -66,13 +113,22 @@ export function CategoryBar({ categories, active, countFor, allStatusesCount, on
     setHint("");
     trigger.current?.focus({ preventScroll: true });
   }
+  useEffect(() => {
+    if (!dock.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(dock.current);
+    return () => observer.disconnect();
+  }, [categories.length]);
   if (!categories.length) return null;
+  const slots = Math.max(2, Math.min(8, Math.floor((width - 10) / (width < 560 ? 77 : 109))));
+  const quick = categories.filter(name => allStatusesCount(name) || name === active).slice(0, slots - 1);
+  if (active && !quick.includes(active)) quick[quick.length - 1] = active;
   return (
     <div className="category-dock" role="group" aria-label="Быстрый выбор направления" ref={dock}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setHint(""); }}
       onKeyDown={event => { if (hint && event.key === "Escape") { event.preventDefault(); dismiss(); } }}>
       <div className="category-strip">
-        {categories.map(name => {
+        {quick.map(name => {
           const info = symbolFor(name);
           const chosen = normalizeCategoryLabel(active) === normalizeCategoryLabel(name);
           const count = countFor(name);
@@ -93,7 +149,12 @@ export function CategoryBar({ categories, active, countFor, allStatusesCount, on
             <span>{info.label}</span>
           </button>;
         })}
+        <button type="button" className="directions-all" aria-label={`Все направления, ${categories.length}`}
+          aria-haspopup="dialog" onClick={() => {setHint("");setOpen(true);}}>
+          <SquaresFour size={23} weight="duotone"/><span>Все · {categories.length}</span>
+        </button>
       </div>
+      {open && <CategoryList {...props} close={() => setOpen(false)}/>}
       {hint && <div className="category-hint" role="status">
         <button type="button" aria-label="Закрыть подсказку" onClick={dismiss}><X size={18}/></button>
         <strong>{hint}</strong>

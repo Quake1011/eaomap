@@ -17,8 +17,26 @@ At the HTTPS edge, enforce connection and request-body limits before buffering r
 1. Copy `.env.production.example` to `.env` and set the public HTTPS URL.
 2. Generate a different value for `EAO_ADMIN_SECRET` and `EAO_INTERNAL_TOKEN` with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 3. Set three different administrator, editor, and monitor passwords, each at least 12 characters. Set these values before the database is initialized; changing the environment does not rotate passwords already stored in SQLite.
-4. Start the production stack with `docker compose -f docker-compose.prod.yml up -d --build`.
-5. Put an HTTPS reverse proxy in front of `127.0.0.1:8000`. The backend and DB service are reachable only on the internal Compose network.
+4. On the existing VPS keep the production `.env` in `/opt/eao-map/current` with permissions 0600. The Docker Compose project name must remain `eao` to reuse its data volumes.
+5. Keep the HTTPS reverse proxy in front of `127.0.0.1:8000`. The backend and DB service are reachable only on the internal Compose network.
+
+### Обновление действующего сайта
+
+На компьютере разработчика нужны Docker Desktop в режиме Linux, Python 3.11 или новее с Paramiko и Node.js с npm. После первого клонирования или изменения lock-файла выполните `npm --prefix frontend ci`. Из корня проекта запустите
+
+```powershell
+python deploy/release.py --deploy
+```
+
+Для сборки без публикации выполните `python deploy/release.py`. Готовый образ и файл Compose сохраняются в `output/release/`. Для повторной отправки этой сборки используйте `python deploy/release.py --publish-existing`.
+
+Скрипт собирает React локально, компилирует Python и Jinja в отдельном этапе Docker и проверяет слои итогового образа. Сервер получает образ Linux amd64 и файл Compose по SSH. Скрипт проверяет закреплённый ключ VPS. Если SSH-ключ пользователя недоступен, пароль вводится в скрытом приглашении терминала. Серверные секреты остаются в `.env`.
+
+При обновлении Compose перезапускает службы. Возможен короткий перерыв. Скрипт сверяет контрольные суммы, проверяет состояние контейнеров и ответы сайта через HTTPS. При ошибке активации он возвращает прежний образ и Compose. Это не отменяет изменений схемы базы данных. Перед миграциями сохраняйте отдельную резервную копию данных.
+
+После смены релиза предыдущий образ доступен под тегом `eao-map:previous`, а его конфигурация находится в `/opt/eao-map/previous-compose.yml`. На первом переходе со сборки из исходников предыдущего скомпилированного образа ещё нет. Для восстановления можно снова опубликовать сохранённый локальный релиз.
+
+Байткод Python можно анализировать и декомпилировать. Готовые JS, CSS и другие публичные ресурсы доступны браузерам. Не включайте в них секреты.
 
 `EAO_DEMO_DATA_ENABLED` defaults to `0` in the production Compose file. A new production database therefore starts with the project categories and admin accounts, without seeded demo objects. Demo rows already present in a reused database stay available in the admin catalog but are omitted from the public map, object details, and quick ratings. Set `EAO_DEMO_DATA_ENABLED=1` only for a deliberately demo-facing environment.
 

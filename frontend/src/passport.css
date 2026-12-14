@@ -1,0 +1,238 @@
+.pass-edit,
+.pass-builder,
+.project-passport {
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.pass-edit > p,
+.pass-builder p,
+.territory-editor > p,
+.pass-tools {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-soft);
+  margin: 8px 0 12px;
+}
+.pass-edit h3,
+.project-passport h3 {
+  margin: 18px 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 750;
+  color: var(--text);
+}
+.pass-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pass-tools button {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--brand);
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 8px 13px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.pass-tools button:is(:hover:enabled, [aria-pressed="true"]) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.pass-tools button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pass-entry {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  margin: 12px 0;
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.pass-entry .pass-tools {
+  margin: 0;
+}
+.pass-builder {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.direction-fields .pass-builder .pass-tools label {
+  flex: 1;
+  min-width: 100px;
+}
+.pass-tools :is(select, input:not([type="file"])) {
+  padding: 9px;
+  border-radius: 7px;
+  min-height: 42px;
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.pass-tools label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-direction: row;
+}
+.direction-fields .pass-builder input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  accent-color: var(--brand);
+}
+.pass-version {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.territory-map {
+  height: clamp(280px, 44vh, 480px);
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #d9e3ed;
+}
+.territory-map .ol-zoom button {
+  width: 36px;
+  height: 36px;
+  color: #183852;
+}
+.territory-editor input[type="number"] {
+  width: 95px;
+}
+.territory-editor [role="alert"] {
+  color: var(--negative, #c53048);
+}
+.pass-parts span {
+  margin-right: auto;
+}
+.project-passport {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.project-passport section {
+  border-top: 1px solid var(--line);
+  margin: 18px 0;
+}
+.project-passport dl {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+.project-passport :is(dt, time) {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.project-passport dd {
+  margin: 0;
+  font-weight: 650;
+}
+.project-passport ol {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0 5px;
+}
+.project-passport li {
+  position: relative;
+  padding: 0 0 17px 18px;
+  border-left: 2px solid var(--line-strong);
+}
+.project-passport li:last-child {
+  border-color: transparent;
+  padding-bottom: 0;
+}
+.project-passport li:before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 3px var(--surface);
+}
+.project-passport strong {
+  display: block;
+  font-size: 15px;
+  margin-top: 3px;
+}
+.project-passport p {
+  white-space: pre-line;
+  margin: 5px 0;
+}
+.project-passport a,
+.pass-area {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--brand);
+  font-weight: 650;
+  min-height: 44px;
+}
+.project-passport svg {
+  flex: none;
+  color: var(--brand);
+}
+.pass-area {
+  gap: 12px;
+  margin: 12px 0;
+  padding: 12px;
+  background: var(--brand-soft);
+  border-radius: 10px;
+}
+.project-passport li button {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  width: 100%;
+  margin-top: 8px;
+}
+.project-passport img {
+  display: block;
+  object-fit: cover;
+  width: 100%;
+  max-height: 160px;
+  border-radius: 8px;
+}
+@media (max-width: 600px) {
+  .pass-entry {
+    padding: 10px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pass-tools button {
+    flex-grow: 1;
+  }
+  .pass-edit .admin-field :is(input, textarea, select) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
+  }
+  .pass-edit .admin-section-heading {
+    flex-wrap: wrap;
+  }
+}
+
+.admin-status.is-paused {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+.admin-bar-row > div > i.is-paused {
+  background: #8050ba;
+}

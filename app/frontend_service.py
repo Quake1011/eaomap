@@ -8,6 +8,7 @@ import urllib.request
 
 from flask import Flask, Response, render_template, request, send_from_directory
 
+from app import template_loader
 from app.http_security import protect_http
 from app.settings import runtime_dev, service_public_url
 from app.service_runner import run_service
@@ -108,6 +109,8 @@ def create_app() -> Flask:
     dev_mode = runtime_dev()
     backend_public_url = normalize_url(service_public_url("backend"))
     app = Flask(__name__, template_folder="templates", static_folder="static")
+    if loader := template_loader():
+        app.jinja_env.loader = loader
     app.config.update(
         TEMPLATES_AUTO_RELOAD=dev_mode,
         SEND_FILE_MAX_AGE_DEFAULT=0 if dev_mode else None,

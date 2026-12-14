@@ -25,7 +25,11 @@ python generate_eao_svg.py          # rebuild eao_snapshot.svg from OSM Overpass
 docker compose up --build           # containerized equivalent of server.py
 npm --prefix frontend ci            # install modern frontend dependencies
 npm --prefix frontend run build     # typecheck and build app/static/modern
+python deploy/release.py            # build and verify the production image locally
+python deploy/release.py --deploy   # build locally and publish when requested
 ```
+
+For VPS updates use the compiled release workflow in `docs/deployment.md`. Keep source code, Git checkouts and Docker builds on the developer PC. Only transfer the verified image and production Compose file. Preserve the server's `.env` and the existing `eao` data and cache volumes.
 
 No lint, typecheck, or test commands exist.
 

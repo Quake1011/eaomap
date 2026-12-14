@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from "react";
-import { Desktop, Moon, Sun } from "@phosphor-icons/react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { CaretDown, Check, Desktop, Moon, Sun } from "@phosphor-icons/react";
 
 const themes = [["system", "Авто", Desktop], ["light", "Светлая", Sun], ["dark", "Тёмная", Moon]] as const;
 type Theme = typeof themes[number][0];
@@ -35,10 +35,45 @@ export function ThemePicker() {
 export function ThemeSelect() {
   const choice = useThemeChoice();
   const [, label, Icon] = themes.find(([id]) => id === choice) || themes[0];
-  return <label className="site-theme" title={`Тема сайта — ${label}`}>
-    <Icon size={20} aria-hidden="true"/>
-    <select aria-label="Тема сайта" value={choice} onChange={event => window.setSiteTheme(event.target.value as Theme)}>
-      {themes.map(([id,name]) => <option key={id} value={id}>{name}</option>)}
-    </select>
-  </label>;
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    root.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  function close() {
+    setOpen(false);
+    trigger.current?.focus({preventScroll:true});
+  }
+  return <div className="site-theme" ref={root}
+    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+    onKeyDown={e => {
+      if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); close(); }
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+      if (!open) { setOpen(true); return; }
+      const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("[aria-pressed]"));
+      const next = buttons.indexOf(e.target as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1);
+      buttons[e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : (next + buttons.length) % buttons.length]?.focus();
+    }}>
+    <button className="theme-trigger" type="button" ref={trigger} aria-expanded={open} aria-controls={open ? id : undefined}
+      aria-label={`Тема сайта — ${label}`} onClick={() => setOpen(!open)}>
+      <Icon size={20} weight="duotone"/><span>{label}</span><CaretDown size={14} weight="bold"/>
+    </button>
+    {open && <div id={id} role="group" aria-label="Тема сайта" className="theme-choices">
+      <strong>Тема сайта</strong>
+      {themes.map(([value, name, Glyph]) => <button key={value} type="button" aria-pressed={choice === value}
+        onClick={() => { window.setSiteTheme(value); close(); }}>
+        <Glyph size={21} weight="duotone"/>{value === "system" ? "Как в системе" : name}
+        {choice === value && <Check size={17} weight="bold"/>}
+      </button>)}
+    </div>}
+  </div>;
 }

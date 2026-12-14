@@ -1,13 +1,14 @@
 /* Loading states shared by the public map and the team workspace. */
-.brand-wait {display:grid;place-items:center;gap:12px;padding:22px;color:#425a7a;background:#fff;font:600 13px/1.5 Manrope,system-ui,sans-serif}
-.brand-wait img {display:block;width:137px;height:auto;max-width:100%}
+.brand-wait {display:grid;place-items:center;gap:10px;padding:22px;color:#425a7a;background:#fff;font:600 13px/1.5 Manrope,system-ui,sans-serif;text-align:center}
+.brand-wait img {display:block;width:min(180px,58vw);height:auto;max-width:100%}
 .brand-wait.full {position:fixed;inset:0;place-content:center;background:#f4f7fc}
-.brand-wait.full img {width:172px}
+.brand-wait.full img {width:min(268px,72vw)}
+.map-busy .brand-wait {width:min(260px,calc(100vw - 32px))}
 .map-busy,.workspace-loading {position:fixed;z-index:80;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none}
 .workspace-loading {top:72px;transform:translateX(-50%)}
 .map-busy .brand-wait,.workspace-loading .brand-wait,.viewer-stage .brand-wait {border-radius:12px;box-shadow:0 6px 32px #10245226}
-.workspace-loading .brand-wait {display:flex;white-space:nowrap;padding:11px 16px}
-.workspace-loading img {width:92px}
+.workspace-loading .brand-wait {display:flex;width:max-content;max-width:calc(100vw - 24px);padding:10px 16px}
+.workspace-loading img {width:104px}
 .atlas:has(.map-busy) .map-pending .brand-wait {display:none}
 
 /* Team access */

@@ -163,6 +163,7 @@ if uses_remote_service():
     delete_admin_account = _remote_function("delete_admin_account")
     list_audit_log = _remote_function("list_audit_log")
     list_categories = _remote_function("list_categories")
+    list_category_styles = _remote_function("list_category_styles")
     list_categories_with_usage = _remote_function("list_categories_with_usage")
     list_objects = _remote_function("list_objects")
     list_public_object_summaries = _remote_function("list_public_object_summaries")
@@ -234,6 +235,7 @@ else:
     delete_admin_account = local_database.delete_admin_account
     list_audit_log = local_database.list_audit_log
     list_categories = local_database.list_categories
+    list_category_styles = local_database.list_category_styles
     list_categories_with_usage = local_database.list_categories_with_usage
     list_objects = local_database.list_objects
     list_public_object_summaries = local_database.list_public_object_summaries

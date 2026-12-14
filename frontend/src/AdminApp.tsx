@@ -1,3 +1,7 @@
+import PassportEditor from "./PassportEditor";
+import type {Passport,Version} from "./territory";
+import { CategoryWorkspace, type CategoryUsage } from "./CategoryWorkspace";
+import type { CategoryDesign } from "./categoryDesign";
 import { ThemeSelect } from "./SiteTheme";
 import { BrandLoader } from "./BrandLoader";
 import MediaViewer from "./MediaViewer";
@@ -50,8 +54,7 @@ type AdminMeta = { categories: string[]; districts: string[]; statuses: string[]
 type AuditOptions = { admins: Pick<AdminUser,"id"|"username">[]; actions: string[]; entity_types: string[]; districts: string[]; categories: string[]; statuses: string[] };
 type Pagination = { page: number; page_size: number; total_items: number; total_pages: number };
 type AdminObject = MapObject & { modified_at?: string; description?: string; tags?: string[]; photos?: MapPhoto[] };
-type ObjectEditor = Record<string, unknown> & { db_id?: number | null; name: string; photos: MapPhoto[] };
-type CategoryUsage = { name: string; object_count: number };
+type ObjectEditor = Record<string, unknown> & { passport?:Passport; versions?:Version[]; db_id?: number | null; name: string; photos: MapPhoto[] };
 type AuditRow = {
   id: number;
   created_at: string;
@@ -282,8 +285,9 @@ function formatDate(value?: string): string {
 
 function statusClass(value: string): string {
   const status = value.toLocaleLowerCase("ru");
-  if (status.includes("заверш") || status.includes("готов")) return "is-done";
-  if (status.includes("работ") || status.includes("стро")) return "is-active";
+  if (status.includes("приостанов") || status.includes("пауз")) return "is-paused";
+  if (status.includes("заверш") || status.includes("готов") || status.includes("введён")) return "is-done";
+  if (status.includes("работ") || status.includes("стро") || status.includes("приёмк") || status.includes("закупк")) return "is-active";
   return "is-planned";
 }
 
@@ -336,7 +340,7 @@ function actionTitle(action: string): string {
   const labels: Record<string, string> = {
     login_success: "Вход в панель", login_failed: "Неудачный вход", logout: "Выход",
     object_create: "Создание объекта", object_update: "Изменение объекта", object_delete: "Удаление объекта",
-    category_create: "Создание категории", category_rename: "Переименование категории", category_delete: "Удаление категории",
+    category_create: "Создание категории", category_rename: "Переименование категории", category_style: "Оформление категории", category_delete: "Удаление категории",
     map_regenerate: "Обновление карты", demo_reseed: "Обновление демоданных", public_feedback_vote: "Быстрая оценка жителя", public_review_moderated: "Проверка отзыва", public_report_updated: "Обработка сообщения", poll_create: "Создание голосования", poll_status_change: "Изменение голосования", project_activity_create: "Добавление результата проекта", project_activity_review: "Проверка результата проекта", media_upload: "Загрузка медиа", objects_csv_import: "Импорт CSV", objects_csv_export: "Экспорт CSV",
     admin_sessions_revoked: "Завершение сеансов", admin_account_create: "Создание учётной записи", admin_account_update: "Изменение учётной записи", admin_account_delete: "Удаление учётной записи",
   };
@@ -388,8 +392,6 @@ function Workspace() {
   const [locationResults, setLocationResults] = useState<AdminResponse[]>([]);
   const [locationBusy, setLocationBusy] = useState(false);
   const [categories, setCategories] = useState<CategoryUsage[]>([]);
-  const [newCategory, setNewCategory] = useState("");
-  const [renameCategory, setRenameCategory] = useState<{ current: string; value: string } | null>(null);
   const [categoryToDelete, setCategoryToDelete] = useState("");
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
@@ -572,7 +574,7 @@ function Workspace() {
   }, [user, view, objectQuery, objectDistrict, objectCategory, objectStatus, objectReadinessFilter, objectPage, objectRefresh, pageSize]);
 
   useEffect(() => {
-    if (!user || view !== "categories") return;
+    if (!user || (view !== "categories" && view !== "editor")) return;
     apiRequest<{ categories: CategoryUsage[] }>("/api/admin/categories")
       .then((result) => setCategories(result.categories || []))
       .catch((error) => setPageError(readableError(error)));
@@ -709,7 +711,7 @@ function Workspace() {
     setEditorError("");
     try {
       const route = editingId === null ? "/api/admin/objects" : `/api/admin/objects/${editingId}`;
-      const result = await apiRequest<AdminResponse>(route, { method: editingId === null ? "POST" : "PUT", body: JSON.stringify(editor) });
+      const result = await apiRequest<AdminResponse>(route, { method: editingId === null ? "POST" : "PUT", body: JSON.stringify({...editor,versions:undefined,revision:editor.versions?.[0]?.id||0,passport:editor.passport||{}}) });
       if (result.object?.db_id) setNotice(editingId === null ? "Объект добавлен" : "Изменения сохранены");
       setEditorBaseline(editor);
       const nextId = saveAndNext && editorQueue && editorQueue.index < editorQueue.ids.length - 1
@@ -728,6 +730,7 @@ function Workspace() {
       setView("objects");
     } catch (error) {
       setEditorError(readableError(error));
+      requestAnimationFrame(()=>document.querySelector(".admin-alert.is-error")?.scrollIntoView({block:"center"}));
     } finally {
       setEditorBusy(false);
     }
@@ -830,32 +833,21 @@ function Workspace() {
   if (objectReadinessFilter) exportQuery.set("readiness", objectReadinessFilter);
   const exportHref = "/admin/objects/export.csv" + (exportQuery.size ? `?${exportQuery}` : "");
 
-  const createCategory = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!newCategory.trim()) return;
-    setBusy(true); setPageError("");
-    try {
-      const result = await apiRequest<{ categories: CategoryUsage[]; created: boolean }>("/api/admin/categories", { method: "POST", body: JSON.stringify({ name: newCategory }) });
-      applyCategoryRows(result.categories || []); setNewCategory(""); setNotice(result.created ? "Категория добавлена" : "Такая категория уже есть");
-    } catch (error) { setPageError(readableError(error)); }
-    finally { setBusy(false); }
-  };
-
-  const saveCategoryName = async () => {
-    if (!renameCategory) return;
-    setBusy(true); setPageError("");
-    try {
-      const result = await apiRequest<{ categories: CategoryUsage[] }>("/api/admin/categories", { method: "PUT", body: JSON.stringify({ current_name: renameCategory.current, name: renameCategory.value }) });
-      applyCategoryRows(result.categories || []); setRenameCategory(null); setNotice("Название категории изменено");
-    } catch (error) { setPageError(readableError(error)); }
-    finally { setBusy(false); }
+  const saveCategory = async (design: CategoryDesign, current?: string) => {
+    const result = await apiRequest<{ categories: CategoryUsage[]; created?: boolean }>("/api/admin/categories", {
+      method: current ? "PUT" : "POST", body: JSON.stringify({ ...design, current_name: current }),
+    }).catch(error => { throw new Error(readableError(error)); });
+    applyCategoryRows(result.categories);
+    if (result.created === false) throw new Error("Такая категория уже есть.");
+    if (current && objectCategory === current) setObjectCategory(design.name);
+    setNotice(current ? "Категория обновлена" : "Категория добавлена");
   };
 
   const removeCategory = async () => {
     if (!categoryToDelete) return;
     setBusy(true); setPageError("");
     try {
-      const result = await apiRequest<{ categories: CategoryUsage[] }>("/api/admin/categories", { method: "DELETE", body: JSON.stringify({ name: categoryToDelete, confirmation: deleteConfirmation }) });
+      const result = await apiRequest<{ categories: CategoryUsage[] }>("/api/admin/categories", { method: "DELETE", body: JSON.stringify({ name: categoryToDelete.slice(9), confirmation: deleteConfirmation }) });
       applyCategoryRows(result.categories || []); setCategoryToDelete(""); setDeleteConfirmation(""); setNotice("Категория удалена");
     } catch (error) { setPageError(readableError(error)); }
     finally { setBusy(false); }
@@ -1258,7 +1250,7 @@ function Workspace() {
       {!editor ? (!editorError && <BrandLoader label="Загружаем карточку"/>) : (
         <form className="admin-editor-form" onSubmit={saveObject}>
           <div className="editor-steps" role="navigation" aria-label="Разделы карточки">
-            {["Основное","Адрес","Сроки","Источник","Медиа"].map((label,i) => <button key={label} type="button" onClick={() => {
+            {["Основное","Адрес","Сроки","Источник","Медиа","Паспорт","Границы","История",...(editor.versions?.length?["Версии"]:[])].map((label,i) => <button key={label} type="button" onClick={() => {
               const section = document.getElementById("editor-section-"+i);
               section?.focus({preventScroll:true}); section?.scrollIntoView({block:"start"});
             }}>{i+1}. {label}</button>)}
@@ -1329,6 +1321,22 @@ function Workspace() {
               ))}
             </div>
           </section>
+          <PassportEditor key={editingId??"new"} value={editor.passport||{}} change={p=>updateEditor("passport",p)}
+            lat={parseFloat(String(editor.latitude??"").replace(",","."))} lon={parseFloat(String(editor.longitude??"").replace(",","."))}
+            fields={categories.find(c=>c.name===editor.category)?.fields||[]} photos={editor.photos}
+            versions={editor.versions||[]} restore={async version=>{
+              setEditorBusy(true);
+              try{
+                const result=await apiRequest<AdminResponse>("/api/admin/objects/"+editingId+"?version="+version);
+                if(!meta?.categories.includes(result.object.category)){
+                  setEditorError("Категория этой версии больше не существует. Восстановите её или выберите другую версию.");
+                  document.querySelector(".admin-page-heading")?.scrollIntoView();
+                  return;
+                }
+                setEditor(current=>current?.db_id===editingId?{...result.object,versions:current?.versions}:current);
+                document.getElementById("editor-section-0")?.scrollIntoView();
+              }catch(err){setEditorError(readableError(err))}finally{setEditorBusy(false)}
+            }}/>
           <div className="admin-form-actions"><span className="draft-state" role="status">{editorDirty ? "Есть несохранённые изменения" : editingId ? "Сохранено" : "Новая запись"}</span><div>{editingId !== null && user?.role === "admin" && <button className="admin-danger-button" type="button" onClick={() => { setCategoryToDelete(`object:${editingId}`); setDeleteConfirmation(""); }}><Trash size={16} /> Удалить объект</button>}</div><button className="admin-secondary-button" type="button" onClick={() => requestView("objects")}>Отмена</button><button className="admin-primary-button" type="submit" disabled={editorBusy || mediaBusy !== null || locationBusy}>{editorBusy ? <SpinnerGap className="spin" size={16} /> : <FloppyDisk size={16} />}Сохранить объект</button>{editorQueue && editorQueue.index < editorQueue.ids.length - 1 && <button className="admin-secondary-button" type="submit" data-save-mode="next" disabled={editorBusy || mediaBusy !== null || locationBusy}>{editorBusy ? <SpinnerGap className="spin" size={16} /> : <ArrowRight size={16} />}Сохранить и следующий</button>}</div>
         </form>
       )}
@@ -1336,11 +1344,8 @@ function Workspace() {
   );
 
   const renderCategories = () => (
-    <div className="admin-content-grid">
-      <div className="admin-page-heading"><div><span className="admin-eyebrow">Справочники</span><h1>Категории</h1><p>Категории используются при фильтрации объектов и в диаграммах карты.</p></div></div>
-      <form className="admin-card admin-category-create" onSubmit={createCategory}><label><span>Новая категория</span><input value={newCategory} onChange={(event) => setNewCategory(event.target.value)} placeholder="Например, Благоустройство" /></label><button className="admin-primary-button" type="submit" disabled={busy || !newCategory.trim()}><Plus size={16} /> Добавить</button></form>
-      <section className="admin-card admin-category-table"><div className="admin-table-heading"><div><strong>{categories.length}</strong><span> категорий</span></div><span>Объекты сохраняют категорию при переименовании</span></div>{categories.map((item) => <div className="admin-category-admin-row" key={item.name}>{renameCategory?.current === item.name ? <><input autoFocus value={renameCategory.value} onChange={(event) => setRenameCategory({ ...renameCategory, value: event.target.value })} /><button className="admin-icon-button is-success" type="button" onClick={saveCategoryName} aria-label="Сохранить"><Check size={17} /></button><button className="admin-icon-button" type="button" onClick={() => setRenameCategory(null)} aria-label="Отмена"><X size={17} /></button></> : <><div><strong>{item.name}</strong><small>{item.object_count} объектов</small></div><button className="admin-secondary-button" type="button" onClick={() => setRenameCategory({ current: item.name, value: item.name })}>Переименовать</button><button className="admin-icon-button is-danger" type="button" onClick={() => { setCategoryToDelete(`category:${item.name}`); setDeleteConfirmation(""); }} aria-label={`Удалить ${item.name}`}><Trash size={16} /></button></>}</div>)}</section>
-    </div>
+    <CategoryWorkspace rows={categories} save={saveCategory}
+      remove={name => { setCategoryToDelete(`category:${name}`); setDeleteConfirmation(""); }}/>
   );
 
   const matchingAccounts = accounts.filter(account =>

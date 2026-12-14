@@ -448,7 +448,7 @@ def admin_category_create() -> Response | tuple[Response, int]:
     name = str(payload.get("name", "")).strip()
     existing = {item.casefold() for item in list_categories()}
     try:
-        created_name = create_category(name)
+        created_name = create_category(name, str(payload.get("icon", "")), str(payload.get("color", "")), payload.get("fields"))
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     created_now = created_name.casefold() not in existing
@@ -478,11 +478,11 @@ def admin_category_rename() -> Response | tuple[Response, int]:
     current_name = str(payload.get("current_name", "")).strip()
     new_name = str(payload.get("name", "")).strip()
     try:
-        result = rename_category(current_name, new_name)
+        result = rename_category(current_name, new_name, str(payload.get("icon", "")), str(payload.get("color", "")), payload.get("fields"))
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     log_audit_event(
-        action="category_rename",
+        action="category_style" if result["old_name"] == result["new_name"] else "category_rename",
         admin_id=int(admin["id"]),
         username=str(admin["username"]),
         entity_type="category",
@@ -547,11 +547,14 @@ def admin_objects() -> Response | tuple[Response, int]:
 def admin_object_detail(object_id: int) -> Response | tuple[Response, int]:
     if not _current_admin():
         return jsonify({"error": "unauthorized"}), 401
-    item = get_object(object_id)
+    version = request.args.get("version", 0, type=int)
+    if not 0 <= version < 2**63:
+        return jsonify({"error": "invalid_version"}), 400
+    item = get_object(object_id, history=True, version=version)
     if not item:
         return jsonify({"error": "not_found"}), 404
     return jsonify({
-        "object": object_form_state(item),
+        "object": {**object_form_state(item), "passport": item["passport"], "versions": item["versions"]},
         "options": {"categories": list_categories(), "districts": DISTRICTS, "statuses": STATUSES},
     })
 
@@ -566,7 +569,7 @@ def admin_object_create() -> Response | tuple[Response, int]:
         return jsonify({"error": "invalid_payload"}), 400
     try:
         values = parse_object_form(admin_json_form(payload))
-        object_id = create_object(values)
+        object_id = create_object({**values, "passport": payload.get("passport", {})})
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     created = get_object(object_id)
@@ -585,7 +588,7 @@ def admin_object_create() -> Response | tuple[Response, int]:
             user_agent=_request_user_agent(),
             details={"created_fields": values},
         )
-    return jsonify({"object": object_form_state(created) if created else None}), 201
+    return jsonify({"object": {**object_form_state(created), "passport": created["passport"]} if created else None}), 201
 
 
 @admin_api.put("/api/admin/objects/<int:object_id>")
@@ -601,7 +604,12 @@ def admin_object_update(object_id: int) -> Response | tuple[Response, int]:
         return jsonify({"error": "invalid_payload"}), 400
     try:
         values = parse_object_form(admin_json_form(payload), existing=existing)
-        update_object(object_id, values)
+        changes = {**values, "_author": admin["username"]}
+        if "revision" in payload:
+            changes["_revision"] = payload["revision"]
+        if "passport" in payload:
+            changes["passport"] = payload["passport"]
+        update_object(object_id, changes)
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     updated = get_object(object_id)
@@ -618,9 +626,12 @@ def admin_object_update(object_id: int) -> Response | tuple[Response, int]:
             status=str(updated["status"]),
             ip_address=_request_ip_address(),
             user_agent=_request_user_agent(),
-            details={"changed_fields": diff_object_payload(existing, updated)},
+            details={"changed_fields": diff_object_payload(
+                {k: v for k, v in existing.items() if k != "passport"},
+                {k: v for k, v in updated.items() if k != "passport"}),
+                "passport_changed": existing.get("passport") != updated.get("passport")},
         )
-    return jsonify({"object": object_form_state(updated) if updated else None})
+    return jsonify({"object": {**object_form_state(updated), "passport": updated["passport"]} if updated else None})
 
 
 @admin_api.delete("/api/admin/objects/<int:object_id>")

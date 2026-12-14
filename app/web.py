@@ -15,6 +15,7 @@ from flask import (
     url_for,
 )
 
+from app import template_loader
 from app.http_security import protect_http
 from app.admin_rules import DELETE_CONFIRM_WORD
 from app.audit_presentation import (
@@ -103,6 +104,8 @@ def public_site_url() -> str:
 def create_app() -> Flask:
     dev_mode = is_dev_mode()
     app = Flask(__name__, template_folder="templates", static_folder="static")
+    if loader := template_loader():
+        app.jinja_env.loader = loader
     app.secret_key = secrets.token_bytes(32) if dev_mode and not os.getenv("EAO_ADMIN_SECRET") else admin_secret()
     app.config.update(
         TEMPLATES_AUTO_RELOAD=dev_mode,

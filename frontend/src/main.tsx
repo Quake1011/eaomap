@@ -14,6 +14,7 @@ import "./mapAppearance.css";
 import { BrandLoader } from "./BrandLoader";
 import "./workspace.css";
 import "./theme.css";
+import "./directions.css";
 
 const AdminApp = lazy(() => import("./AdminApp"));
 const pathname = window.location.pathname;

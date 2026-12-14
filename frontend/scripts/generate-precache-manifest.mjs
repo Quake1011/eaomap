@@ -8,8 +8,9 @@ const outputDirectory = resolve(projectRoot, "app/static/modern");
 const assetDirectory = resolve(outputDirectory, "assets");
 const assetNames = await readdir(assetDirectory);
 const buildAssets = assetNames.filter((name) => /\.(?:css|js)$/i.test(name)).sort();
-const publicAssets = assetNames
-  .filter((name) => /\.(?:css|js)$/i.test(name) && !/^AdminApp-/i.test(name))
+// The static logo is selected via <picture srcset>, outside the worker's src/href scan.
+const publicAssets = [...buildAssets, ...assetNames.filter((name) => /^united-russia-.*\.svg$/i.test(name))]
+  .filter((name) => !/^AdminApp-/i.test(name))
   .sort();
 
 for (const requiredPrefix of ["index-", "MapCanvas-"]) {

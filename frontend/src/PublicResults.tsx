@@ -40,6 +40,7 @@ function PublicResults() {
   const [data, setData] = useState<PublicProjectResults | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [indicator, setIndicator] = useState(2);
   const [annualYear, setAnnualYear] = useState(readAnnualYear);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -136,7 +137,13 @@ function PublicResults() {
                 return value > 0 ? <p key={key}>{item.label} — {formatNumber(value)}</p> : null;
               })}
 
-              <div className="public-results-annual-table-wrap" role="region" aria-label="Годовая динамика показателей" tabIndex={0}>
+              <label className="annual-indicator">Сравнить по годам
+                <select value={indicator} onChange={event => setIndicator(Number(event.target.value))}>
+                  {["Объекты", "Завершено", "Сообщения · решено", "Проверки", "Средняя оценка", "Идеи · голоса", "События и публикации"].map((item, index) =>
+                    <option key={item} value={index+2}>{item}</option>)}
+                </select>
+              </label>
+              <div className="public-results-annual-table-wrap" data-indicator={indicator} role="region" aria-label="Годовая динамика показателей" tabIndex={0}>
                 <table className="public-results-annual-table">
                   <thead><tr><th scope="col">Год</th><th scope="col">Объекты</th><th scope="col">Завершено</th><th scope="col">Сообщения · решено</th><th scope="col">Проверки</th><th scope="col">Средняя оценка</th><th scope="col">Идеи · голоса</th><th scope="col" title="Публикации, обученные волонтёры, партнёры">Публикации · обучение · партнёры</th></tr></thead>
                   <tbody>

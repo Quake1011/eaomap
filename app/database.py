@@ -5,6 +5,7 @@ import os
 import random
 import re
 import sqlite3
+from app import passport
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -359,11 +360,16 @@ def initialize_database() -> None:
                 ON admin_audit_log(district);
             """
         )
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(categories)")}
+        for field in ("icon", "color"):
+            if field not in columns:
+                connection.execute(f"ALTER TABLE categories ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
         _ensure_objects_geolocation_columns(connection)
         _ensure_object_provenance_columns(connection)
         _ensure_object_registry_id_column(connection)
         _ensure_coordinate_method_column(connection)
         _ensure_feedback_vote_columns(connection)
+        passport.setup(connection)
         _ensure_admin_role_column(connection)
         _ensure_admin_role_values(connection)
         connection.executescript("""
@@ -550,7 +556,9 @@ def _seed_categories(connection: sqlite3.Connection) -> None:
         for row in connection.execute("SELECT name FROM categories").fetchall()
         if normalize_category_name(row["name"])
     }
-    for category in CATEGORIES:
+    # A renamed or removed default category must not reappear after a restart.
+    seeded = _get_state(connection, "category_defaults_seeded")
+    for category in (() if seeded else CATEGORIES):
         normalized = normalize_category_name(category)
         if normalized.casefold() in existing_names:
             continue
@@ -559,6 +567,8 @@ def _seed_categories(connection: sqlite3.Connection) -> None:
             (normalized, now),
         )
         existing_names.add(normalized.casefold())
+    if not seeded:
+        _set_state(connection, "category_defaults_seeded", "1")
     for row in connection.execute("SELECT DISTINCT category FROM objects WHERE TRIM(category) != ''").fetchall():
         category_name = normalize_category_name(row["category"])
         if not category_name or category_name.casefold() in existing_names:
@@ -1056,8 +1066,14 @@ def list_public_object_summaries() -> list[dict[str, object]]:
                 latitude,
                 longitude,
                 coordinate_method,
-                verification_status
+                (SELECT changed_at FROM object_versions WHERE object_id=objects.id ORDER BY id DESC LIMIT 1) AS edited_at,
+                verification_status,
+                json_extract(p.content, '$.program') AS program,
+                json_extract(p.content, '$.condition') AS condition,
+                json_array_length(p.content, '$.shapes') AS shape_count,
+                json_array_length(p.content, '$.events') AS event_count
             FROM objects
+            LEFT JOIN object_passports p ON p.object_id=objects.id
             {demo_filter}
             ORDER BY name COLLATE NOCASE ASC
             """
@@ -1080,12 +1096,17 @@ def list_public_object_summaries() -> list[dict[str, object]]:
             row["customer"], row["supervisor"], row["contractor"], row["budget"], row["risk"],
             row["source_name"], row["source_url"], row["source_date"], row["registry_id"], row["progress"],
             row["updated_at"], row["start_date"], row["deadline"], row["coordinate_method"],
-            row["verification_status"], *tags,
+            row["verification_status"], row["program"], row["condition"], *tags,
             *(value for photo in photos for value in (photo.get("alt"), photo.get("caption"), photo.get("stage"))),
         ]
         summaries.append({
             "id": f"db-{row['id']}",
             "db_id": row["id"],
+            "edited_at": row["edited_at"] or "",
+            "program": row["program"] or "",
+            "condition": row["condition"] or "",
+            "has_territory": bool(row["shape_count"]),
+            "has_history": bool(row["event_count"]),
             "name": row["name"],
             "category": row["category"],
             "district": row["district"],
@@ -1282,13 +1303,25 @@ def list_objects(
     return [_row_to_object(row) for row in rows]
 
 
-def get_object(object_id: int, with_frontend_id: bool = False) -> dict[str, object] | None:
+def get_object(object_id: int, with_frontend_id: bool = False, history: bool = False, version: int = 0) -> dict[str, object] | None:
     with db_cursor() as connection:
         row = connection.execute(
             "SELECT * FROM objects WHERE id = ?",
             (object_id,),
         ).fetchone()
-    return _row_to_object(row, with_frontend_id=with_frontend_id) if row else None
+        if not row:
+            return None
+        if version and history and not with_frontend_id:
+            saved = connection.execute("SELECT snapshot FROM object_versions WHERE object_id=? AND id=?",
+                                       (object_id, version)).fetchone()
+            if not saved:
+                return None
+            item = json.loads(saved[0])
+        else:
+            item = passport.read(connection, _row_to_object(row, with_frontend_id=with_frontend_id), with_frontend_id)
+        if history and not with_frontend_id:
+            item["versions"] = passport.versions(connection, object_id)
+        return item
 
 
 def _ensure_registry_id_available(
@@ -1334,6 +1367,7 @@ def create_object(data: dict[str, object]) -> int:
             payload,
         )
         object_id = int(cursor.lastrowid)
+        passport.save(connection, object_id, payload["category"], data)
         if payload["latitude"] is None or payload["longitude"] is None:
             _ensure_object_coordinates(connection, object_id, force=True)
         return object_id
@@ -1343,8 +1377,21 @@ def update_object(object_id: int, data: dict[str, object]) -> None:
     payload = _object_payload_from_dict(data)
     payload["id"] = object_id
     with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute("SELECT * FROM objects WHERE id=?", (object_id,)).fetchone()
+        if not row:
+            raise ValueError("Объект не найден.")
+        if "_revision" in data:
+            latest = connection.execute("SELECT COALESCE(MAX(id),0) FROM object_versions WHERE object_id=?",
+                                        (object_id,)).fetchone()[0]
+            if latest != data["_revision"]:
+                raise ValueError("Карточку уже изменили. Скопируйте свои правки и заново откройте объект.")
+        previous = _row_to_object(row)
+        passport.remember(connection, previous, data.get("_author", "Редактор"), utc_now_iso())
         payload["category"] = _ensure_category(connection, payload["category"])
         _ensure_registry_id_available(connection, str(payload["registry_id"]), exclude_object_id=object_id)
+        passport.save(connection, object_id, payload["category"], data)
+        payload["likes"], payload["dislikes"] = row["likes"], row["dislikes"]
         connection.execute(
             """
             UPDATE objects
@@ -1442,11 +1489,15 @@ def revoke_admin_session(token_hash: str) -> None:
 
 
 def list_categories() -> list[str]:
+    return [row["name"] for row in list_category_styles()]
+
+
+def list_category_styles() -> list[dict[str, str]]:
     with db_cursor() as connection:
         rows = connection.execute(
-            "SELECT name FROM categories ORDER BY name COLLATE NOCASE ASC"
+            "SELECT name, icon, color FROM categories ORDER BY name COLLATE NOCASE ASC"
         ).fetchall()
-    categories: list[str] = []
+    categories = []
     seen: set[str] = set()
     for row in rows:
         normalized = normalize_category_name(row["name"])
@@ -1456,23 +1507,44 @@ def list_categories() -> list[str]:
         if key in seen:
             continue
         seen.add(key)
-        categories.append(normalized)
+        categories.append({"name": normalized, "icon": row["icon"], "color": row["color"]})
     return categories
 
 
-def create_category(name: str) -> str:
+CATEGORY_ICONS = frozenset("""
+    pin road utilities health culture school park sport bus family building
+    heart leaf bike factory shield light book music train bridge water paw star
+""".split())
+
+
+def _validate_category_design(icon: str, color: str) -> None:
+    if icon not in CATEGORY_ICONS or not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
+        raise ValueError("Выберите значок и цвет из палитры.")
+
+
+def create_category(name: str, icon: str = "", color: str = "", fields=None) -> str:
     normalized = normalize_category_name(name)
     if not normalized:
         raise ValueError("Название категории обязательно.")
+    if len(normalized) > 100:
+        raise ValueError("Название категории должно быть не длиннее 100 символов.")
+    if icon or color:
+        _validate_category_design(icon, color)
     with db_cursor(commit=True) as connection:
-        return _ensure_category(connection, normalized)
+        connection.execute("BEGIN IMMEDIATE")
+        for row in connection.execute("SELECT name FROM categories"):
+            if normalize_category_name(row["name"]).casefold() == normalized.casefold():
+                return str(row["name"])
+        connection.execute("INSERT INTO categories(name, icon, color, created_at, fields_json) VALUES (?, ?, ?, ?, ?)",
+                           (normalized, icon, color, utc_now_iso(), passport.fields_json([] if fields is None else fields)))
+        return normalized
 
 
 def list_categories_with_usage() -> list[dict[str, object]]:
     with db_cursor() as connection:
         rows = connection.execute(
             """
-            SELECT c.name, COUNT(o.id) AS object_count
+            SELECT c.name, c.icon, c.color, c.fields_json, COUNT(o.id) AS object_count
             FROM categories c
             LEFT JOIN objects o ON lower(o.category) = lower(c.name)
             GROUP BY c.id, c.name
@@ -1492,18 +1564,26 @@ def list_categories_with_usage() -> list[dict[str, object]]:
         categories.append({
             "name": normalized,
             "object_count": int(row["object_count"] or 0),
+            "fields": json.loads(row["fields_json"]),
+            "icon": row["icon"],
+            "color": row["color"],
         })
     return categories
 
 
-def rename_category(current_name: str, new_name: str) -> dict[str, object]:
+def rename_category(current_name: str, new_name: str, icon: str = "", color: str = "", fields=None) -> dict[str, object]:
     normalized_current = normalize_category_name(current_name)
     normalized_new = normalize_category_name(new_name)
     if not normalized_current:
         raise ValueError("Не указана категория для переименования.")
     if not normalized_new:
         raise ValueError("Новое название категории обязательно.")
+    if len(normalized_new) > 100 and normalized_new != normalized_current:
+        raise ValueError("Название категории должно быть не длиннее 100 символов.")
+    if icon or color:
+        _validate_category_design(icon, color)
     with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
         current_row = connection.execute(
             "SELECT id, name FROM categories WHERE lower(name) = lower(?) LIMIT 1",
             (normalized_current,),
@@ -1514,11 +1594,26 @@ def rename_category(current_name: str, new_name: str) -> dict[str, object]:
         if not current_resolved:
             raise ValueError("Категория не найдена.")
 
+        if fields is not None:
+            connection.execute("UPDATE categories SET fields_json=? WHERE id=?",
+                               (passport.fields_json(fields), current_row["id"]))
+        if icon:
+            if any(row["id"] != current_row["id"] and row["name"].casefold() == normalized_new.casefold()
+                   for row in connection.execute("SELECT id, name FROM categories")):
+                raise ValueError("Категория с таким названием уже есть.")
+            connection.execute("UPDATE categories SET icon = ?, color = ? WHERE id = ?",
+                               (icon, color, current_row["id"]))
+            if current_resolved == normalized_new:
+                return {"old_name": current_resolved, "new_name": normalized_new, "icon": icon,
+                        "color": color, "affected_objects": 0, "affected_audit_rows": 0, "merged": False}
+
         target_row = connection.execute(
             "SELECT id, name FROM categories WHERE lower(name) = lower(?) LIMIT 1",
             (normalized_new,),
         ).fetchone()
         target_resolved = normalize_category_name(target_row["name"]) if target_row else normalized_new
+        if icon:
+            target_resolved = normalized_new
 
         if current_resolved == target_resolved:
             raise ValueError("Название категории не изменилось.")

@@ -1,4 +1,11 @@
+import type { CategoryDesign } from "./categoryDesign";
 export type MapObject = {
+  edited_at?:string;
+  program?:string;
+  condition?:string;
+  has_territory?:boolean;
+  has_history?:boolean;
+  passport?: import("./territory").Passport;
   id: string;
   db_id: number;
   name: string;
@@ -216,7 +223,7 @@ export type MapBundle = {
   settlements?: Array<{ name: string; longitude: number; latitude: number; place?: string }>;
 };
 
-type ObjectsResponse = { objects: MapObject[]; categories: string[]; dataset: DatasetReadiness };
+type ObjectsResponse = { category_styles?: CategoryDesign[]; objects: MapObject[]; categories: string[]; dataset: DatasetReadiness };
 
 async function request<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, {
