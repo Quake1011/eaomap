@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
+import unicodedata
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -66,6 +67,8 @@ def initialize_civic_schema(connection: sqlite3.Connection) -> None:
             ON quality_reviews(object_id, status, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_quality_reviews_ip_created
             ON quality_reviews(ip_hash, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_quality_reviews_client_created
+            ON quality_reviews(client_hash, created_at DESC);
 
         CREATE TABLE IF NOT EXISTS control_reports (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -204,6 +207,8 @@ def initialize_civic_schema(connection: sqlite3.Connection) -> None:
             ON public_poll_votes(poll_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_public_poll_votes_ip_created
             ON public_poll_votes(ip_hash, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_public_poll_votes_client_created
+            ON public_poll_votes(client_hash, created_at DESC);
 
         CREATE TABLE IF NOT EXISTS site_visitors (
             visitor_hash TEXT PRIMARY KEY,
@@ -374,6 +379,11 @@ def initialize_civic_schema(connection: sqlite3.Connection) -> None:
 
 def _iso_after(hours: int = 0, days: int = 0) -> str:
     return (datetime.now(UTC) - timedelta(hours=hours, days=days)).isoformat()
+
+
+def _comparable_text(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return " ".join("".join(c for c in normalized if unicodedata.category(c) != "Cf").split())
 
 
 def list_inspection_volunteers() -> list[dict[str, Any]]:
@@ -795,7 +805,7 @@ def get_object_reviews(
         ).fetchone()
         rows = connection.execute(
             """
-            SELECT rating, body, created_at
+            SELECT id, rating, body, created_at
             FROM quality_reviews
             WHERE object_id = ? AND is_demo = ? AND status = 'approved'
             ORDER BY created_at DESC, id DESC LIMIT 5
@@ -803,16 +813,21 @@ def get_object_reviews(
             (object_id, is_demo),
         ).fetchall()
         own_review = connection.execute(
-            "SELECT status FROM quality_reviews WHERE object_id = ? AND client_hash = ?",
-            (object_id, client_hash),
+            """SELECT id, status, rating, body, created_at FROM quality_reviews
+               WHERE object_id = ? AND client_hash = ? AND is_demo = ?""",
+            (object_id, client_hash, is_demo),
         ).fetchone() if client_hash else None
+    own_id = own_review["id"] if own_review else None
     return {
         "count": int(aggregate["count"] or 0),
         "average": float(aggregate["average"] or 0),
         "has_submitted": own_review is not None and str(own_review["status"]) != "rejected",
         "own_status": str(own_review["status"]) if own_review else "",
+        "own_review": {key: own_review[key] for key in ("rating", "body", "created_at")}
+        if own_review else None,
         "reviews": [
-            {"rating": int(row["rating"]), "body": str(row["body"]), "created_at": str(row["created_at"])}
+            {"rating": int(row["rating"]), "body": str(row["body"]), "created_at": str(row["created_at"]),
+             "is_own": row["id"] == own_id}
             for row in rows
         ],
     }
@@ -852,19 +867,8 @@ def submit_object_review(
             "SELECT id, status FROM quality_reviews WHERE object_id = ? AND client_hash = ?",
             (object_id, client_hash),
         ).fetchone()
-        if existing:
-            if str(existing["status"]) != "rejected":
-                return "already_submitted", {"status": "already_submitted"}
-            connection.execute(
-                """
-                UPDATE quality_reviews
-                SET rating = ?, body = ?, status = 'pending', admin_response = '',
-                    updated_at = ?, moderated_by = NULL, moderated_at = NULL
-                WHERE id = ?
-                """,
-                (rating, body, now, int(existing["id"])),
-            )
-            return "created", {"status": "pending", "message": "Отзыв отправлен на повторную проверку."}
+        if existing and str(existing["status"]) != "rejected":
+            return "already_submitted", {"status": "already_submitted"}
         recent_client = int(connection.execute(
             "SELECT COUNT(*) FROM quality_reviews WHERE client_hash = ? AND created_at >= ?",
             (client_hash, _iso_after(hours=1)),
@@ -875,6 +879,24 @@ def submit_object_review(
         ).fetchone()[0]) if ip_hash else 0
         if recent_client >= 5 or recent_ip >= 12:
             return "rate_limited", {"status": "rate_limited"}
+        previous = connection.execute(
+            """SELECT body FROM quality_reviews WHERE created_at >= ? AND is_demo = ?
+               AND (client_hash = ? OR (object_id = ? AND ip_hash = ? AND ip_hash != ''))""",
+            (_iso_after(days=1), is_demo, client_hash, object_id, ip_hash),
+        )
+        if any(_comparable_text(row["body"]) == _comparable_text(body) for row in previous):
+            return "duplicate", {"status": "duplicate"}
+        if existing:
+            connection.execute(
+                """
+                UPDATE quality_reviews
+                SET rating = ?, body = ?, status = 'pending', admin_response = '', ip_hash = ?,
+                    created_at = ?, updated_at = ?, moderated_by = NULL, moderated_at = NULL
+                WHERE id = ?
+                """,
+                (rating, body, ip_hash, now, now, int(existing["id"])),
+            )
+            return "created", {"status": "pending", "message": "Отзыв отправлен на повторную проверку."}
         connection.execute(
             """
             INSERT INTO quality_reviews
@@ -1067,6 +1089,7 @@ def submit_control_report(
         raise ValueError("feedback_client_required")
     now = utc_now_iso()
     with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
         object_label = ""
         report_district = str(district or "").strip()
         if object_id is not None:
@@ -1091,15 +1114,14 @@ def submit_control_report(
         ).fetchone()[0]) if ip_hash else 0
         if recent_client >= 3 or recent_ip >= 8:
             return "rate_limited", None
-        duplicate = connection.execute(
+        previous = connection.execute(
             """
-            SELECT id FROM control_reports
-            WHERE client_hash = ? AND kind = ? AND body = ? AND created_at >= ?
-            LIMIT 1
+            SELECT body FROM control_reports
+            WHERE (client_hash = ? OR (ip_hash = ? AND ip_hash != '')) AND kind = ? AND created_at >= ?
             """,
-            (client_hash, kind, body, _iso_after(days=1)),
-        ).fetchone()
-        if duplicate:
+            (client_hash, ip_hash, kind, _iso_after(days=1)),
+        )
+        if any(_comparable_text(row["body"]) == _comparable_text(body) for row in previous):
             return "duplicate", None
         cursor = connection.execute(
             """
@@ -1587,6 +1609,7 @@ def submit_poll_vote(
     if not client_hash:
         raise ValueError("feedback_client_required")
     with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
         poll = connection.execute(
             "SELECT id, title, description, status, created_at FROM public_polls WHERE id = ?",
             (poll_id,),
@@ -1605,11 +1628,16 @@ def submit_poll_vote(
             (poll_id, client_hash),
         ).fetchone():
             return "already_voted", _poll_payload(connection, poll, client_hash)
+        cutoff = _iso_after(days=1)
         rate_count = int(connection.execute(
             "SELECT COUNT(*) FROM public_poll_votes WHERE client_hash = ? AND created_at >= ?",
-            (client_hash, _iso_after(days=1)),
+            (client_hash, cutoff),
         ).fetchone()[0])
-        if rate_count >= 20:
+        ip_count = int(connection.execute(
+            "SELECT COUNT(*) FROM public_poll_votes WHERE ip_hash = ? AND created_at >= ?",
+            (ip_hash, cutoff),
+        ).fetchone()[0]) if ip_hash else 0
+        if rate_count >= 20 or ip_count >= 80:
             return "rate_limited", None
         connection.execute(
             "INSERT INTO public_poll_votes (poll_id, option_id, client_hash, ip_hash, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -2190,6 +2218,7 @@ def create_public_idea(
         raise ValueError("feedback_client_required")
     cutoff = _iso_after(days=1)
     with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
         client_count = int(connection.execute(
             "SELECT COUNT(*) FROM beautification_ideas WHERE client_hash = ? AND created_at >= ?",
             (client_hash, cutoff),
@@ -2200,6 +2229,14 @@ def create_public_idea(
         ).fetchone()[0]) if ip_hash else 0
         if client_count >= 3 or ip_count >= 8:
             return "rate_limited", None
+        previous = connection.execute(
+            """SELECT description FROM beautification_ideas
+               WHERE (client_hash = ? OR (ip_hash = ? AND ip_hash != '')) AND created_at >= ?""",
+            (client_hash, ip_hash, cutoff),
+        )
+        if any(_comparable_text(row["description"]) == _comparable_text(normalized["description"])
+               for row in previous):
+            return "duplicate", None
         now = utc_now_iso()
         cursor = connection.execute(
             """
@@ -2223,6 +2260,7 @@ def submit_idea_vote(
     if not client_hash:
         raise ValueError("feedback_client_required")
     with db_cursor(commit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
             "SELECT status FROM beautification_ideas WHERE id = ?", (idea_id,)
         ).fetchone()

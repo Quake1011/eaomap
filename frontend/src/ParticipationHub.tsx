@@ -29,7 +29,8 @@ function readableError(error: unknown): string {
   const code = (error as Error & { code?: string })?.code;
   if (code === "object_not_verified") return "Карточка ещё не подтверждена. Укажите место вручную, чтобы отправить сообщение без привязки к ней.";
   if (code === "duplicate_report") return "Похожее сообщение уже отправлено. Проверьте статус по номеру обращения.";
-  if (code === "rate_limited") return "Слишком много отправок. Попробуйте позже.";
+  if (code === "rate_limited") return error instanceof Error && error.message !== code
+    ? error.message : "Слишком много отправок. Попробуйте позже.";
   if (code === "idea_rate_limited") return "Лимит предложений достигнут. Попробуйте отправить идею позже.";
   if (code === "already_voted") return "Вы уже голосовали в этом опросе.";
   if (code === "report_not_found") return "Обращение с таким номером не найдено. Проверьте код и попробуйте снова.";

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
-  ArrowSquareOut,
+  ArrowSquareOut, ChartBar, Question,
   MapTrifold, List, SortAscending, SortDescending, Info, SidebarSimple,
   ChatCircleDots,
   CaretLeft,
@@ -15,8 +15,10 @@ import {
   SlidersHorizontal,
   X,
 } from "@phosphor-icons/react";
+import MapGuide from "./MapGuide";
+import { CategoryBar, CategoryBadge, StatusIcon } from "./projectSymbols";
 import { AtlasMark } from "./AtlasMark";
-import type { MapLayerVisibility } from "./MapCanvas";
+import { LayerPanel, ThemePicker, useMapSettings } from "./MapSettings";
 import { STATUS_GROUPS, normalizeCategoryLabel, statusGroupFor, uniqueCategoryLabels, type StatusGroup } from "./mapPresentation";
 import {
   fetchMapBundle,
@@ -74,7 +76,7 @@ function FacetSelect({
   );
 }
 
-function statusTone(status: string): string {
+function statusTone(status: string): StatusGroup {
   return statusGroupFor(status);
 }
 
@@ -172,6 +174,7 @@ function projectsLabel(count: number) {
 function App() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const filtersRef = useDialogFocus<HTMLDivElement>(filtersOpen, () => setFiltersOpen(false));
   const previousProject = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -244,7 +247,7 @@ function App() {
     mobile.addEventListener("change", onLayoutChange);
     return () => mobile.removeEventListener("change", onLayoutChange);
   }, [filtersOpen]);
-  const [mapLayers, setMapLayers] = useState<MapLayerVisibility>({ base: true, districts: true, settlements: true });
+  const { settings: mapLayers, setSettings: setMapLayers, dark } = useMapSettings();
   const [layerMenuOpen, setLayerMenuOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -278,9 +281,7 @@ function App() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k") {
         event.preventDefault();
         if (document.querySelector('[aria-modal="true"]')) return;
-        setPanelOpen(true);
-        if (selected) closeDetails();
-        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".catalog-search input")?.focus());
+        focusSearchField();
       }
     };
     window.addEventListener("keydown", focusSearch);
@@ -422,6 +423,7 @@ function App() {
       })
       .map(({ item }) => item);
   }, [contextualObjects, contextualSearch, query, category, statusGroup, sortDescending]);
+  const selectedIndex = selected ? filteredObjects.findIndex(item => item.db_id === selected.db_id) : -1;
   const total = filteredObjects.length;
   const visibleObjects = filteredObjects.slice(0, visibleObjectLimit);
   const mappedObjectCount = new Set(filteredObjects.filter(hasUsableMapPosition).map((item) => item.db_id)).size;
@@ -494,6 +496,12 @@ function App() {
     }
   };
 
+  const focusSearchField = () => {
+    if (selected) closeDetails();
+    setPanelOpen(true);
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".catalog-search input")?.focus());
+  };
+
   const clearFilters = () => {
     setQuery("");
     setDistrict("");
@@ -537,7 +545,7 @@ function App() {
 
   useEffect(() => {
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || galleryOpen || participationTab || filtersOpen || event.defaultPrevented) return;
+      if (event.key !== "Escape" || guideOpen || galleryOpen || participationTab || filtersOpen || event.defaultPrevented) return;
       if (menuOpen) setMenuOpen(false);
       else if (layerMenuOpen) setLayerMenuOpen(false);
       else if (selected) closeDetails();
@@ -546,7 +554,6 @@ function App() {
     const outside = (event: PointerEvent) => {
       if (!(event.target instanceof Element)) return;
       if (!event.target.closest(".nav-more")) setMenuOpen(false);
-      if (!event.target.closest(".map-tools")) setLayerMenuOpen(false);
     };
     window.addEventListener("keydown", dismiss);
     document.addEventListener("pointerdown", outside);
@@ -554,7 +561,7 @@ function App() {
       window.removeEventListener("keydown", dismiss);
       document.removeEventListener("pointerdown", outside);
     };
-  }, [menuOpen, layerMenuOpen, selected, participationTab, galleryOpen, filtersOpen]);
+  }, [menuOpen, layerMenuOpen, selected, participationTab, galleryOpen, filtersOpen, guideOpen]);
 
   useEffect(() => {
     setVisibleObjectLimit(OBJECT_BATCH_SIZE);
@@ -624,8 +631,11 @@ function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [galleryOpen, photos.length]);
 
+  const reviewProject = guideOpen && [selected, ...filteredObjects].find(item =>
+    item && (item.verification_status === "demo" || item.verification_status === "verified"));
   const statusChoice = (
     <label className="status-choice">
+      <StatusIcon status={statusGroup}/>
       <select value={statusGroup} onChange={event => chooseStatus(event.target.value as StatusGroup | "")} aria-label="Статус проектов">
         <option value="">Все проекты · {allStatusesCount}</option>
         {STATUS_GROUPS.map(({ key, label }) => <option value={key} key={key}>{label} · {statusCounts.get(key)}</option>)}
@@ -635,7 +645,8 @@ function App() {
   );
 
   return (
-    <main className={`map-workspace atlas${panelOpen ? " catalog-open" : ""}${selected ? " showing-project" : ""}`}>
+    <main data-theme={dark ? "dark" : "light"} data-base={mapLayers.base}
+      className={`map-workspace atlas${panelOpen ? " catalog-open" : ""}${selected ? " showing-project" : ""}`}>
       <a className="skip-link" href="#object-catalog" onClick={skipToCatalog}>Перейти к списку объектов</a>
       <Suspense fallback={<div className="map-target map-pending" aria-label="Загружаем карту" />}>
         <MapCanvas
@@ -643,6 +654,11 @@ function App() {
           selectedId={selected?.db_id ?? null}
           bundle={bundle}
           layers={mapLayers}
+          dark={dark}
+          onDistrict={name => {
+            setDistrict(name);
+            setMapLayers(current => ({ ...current, mode: "points" }));
+          }}
           mapObjectCount={mappedObjectCount}
           activeDistrict={district}
           onSelect={chooseObject}
@@ -656,12 +672,16 @@ function App() {
           <div><h1>Карта проектов <small>ЕАО</small></h1><span>Еврейская автономная область</span></div>
         </a>
         <nav aria-label="Разделы">
-          <a className="nav-current" href="/" aria-current="page">Карта</a>
-          <a className="nav-results" href="/results">Результаты</a>
-          <button className="nav-engage" type="button" onClick={() => setParticipationTab("polls")} aria-label="Участие жителей"><ChatCircleDots size={20}/><span>Участие жителей</span></button>
+          <a className="nav-current" href="/" aria-current="page"><MapTrifold size={19} weight="duotone"/>Карта</a>
+          <a className="nav-results" href="/results"><ChartBar size={19} weight="duotone"/>Результаты</a>
+          <button className="nav-engage" type="button" onClick={() => setParticipationTab("polls")} aria-label="Участие жителей"><ChatCircleDots size={20} weight="duotone"/><span>Участие жителей</span></button>
+          <button type="button" className="nav-guide" aria-label="Как пользоваться картой" title="Как пользоваться картой" aria-haspopup="dialog" onClick={() => setGuideOpen(true)}>
+            <Question size={22} weight="duotone"/><span>Помощь</span>
+          </button>
           <div className="nav-more">
             <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)} aria-label="Меню"><List size={23}/></button>
             <div className="nav-popover" hidden={!menuOpen}>
+              <ThemePicker settings={mapLayers} change={setMapLayers}/>
               <a className="mobile-results" href="/results">Результаты проектов</a>
               <a href="https://proekty.er.ru/regions/evreiskaya-avtonomnaya-oblast" target="_blank" rel="noreferrer">Партпроекты в регионе <ArrowSquareOut size={16}/></a>
               <a href="https://np.er.ru/" target="_blank" rel="noreferrer">Народная программа <ArrowSquareOut size={16}/></a>
@@ -674,15 +694,27 @@ function App() {
         </nav>
       </header>
 
+      {guideOpen && <MapGuide close={() => setGuideOpen(false)}
+        search={focusSearchField}
+        showMap={() => { if (selected) closeDetails(); setPanelOpen(false); }}
+        openProject={reviewProject ? () => chooseObject(reviewProject) : undefined}
+      />}
       <div className="status-rail" role="group" aria-label="Статус проекта">
-        <button type="button" aria-pressed={!statusGroup} onClick={() => chooseStatus("")}>Все <b>{allStatusesCount}</b></button>
+        <button type="button" aria-pressed={!statusGroup} onClick={() => chooseStatus("")}><StatusIcon status=""/>Все <b>{allStatusesCount}</b></button>
         {(["done", "active", "planned", "paused"] as const).map(key => (
           <button key={key} type="button" aria-pressed={statusGroup === key} onClick={() => chooseStatus(key)}>
-            {STATUS_GROUPS.find(item => item.key === key)?.label} <b>{statusCounts.get(key)}</b>
+            <StatusIcon status={key}/>{STATUS_GROUPS.find(item => item.key === key)?.label} <b>{statusCounts.get(key)}</b>
           </button>
         ))}
       </div>
       {statusChoice}
+      {!selected && loadState === "ready" && objects.length > 0 && (
+        <CategoryBar categories={categories} active={category}
+          countFor={name => categoryCounts.get(categoryFilterKey(name)) || 0}
+          allStatusesCount={name => contextualObjects.filter(item => categoryFilterKey(item.category) === categoryFilterKey(name)).length}
+          showAllStatuses={name => { chooseStatus(""); setCategory(name); }}
+          onChange={setCategory}/>
+      )}
       <button className="open-catalog" type="button" onClick={() => { setLayerMenuOpen(false); setPanelOpen(true); }} aria-controls="object-catalog" aria-expanded={panelOpen}>
         <ListBullets size={21}/><span>Список проектов{category && <small>{category}</small>}</span><b>{total}</b>
       </button>
@@ -861,6 +893,7 @@ function App() {
               onClick={() => chooseObject(item)}
               aria-pressed={selected?.db_id === item.db_id}
             >
+              <CategoryBadge name={item.category}/>
               <span className="object-row-copy">
                 <strong>{item.name}</strong>
                 <small>{[item.locality || item.district || "ЕАО", item.year, !statusGroup && item.status].filter(Boolean).join(" · ")}</small>
@@ -885,7 +918,7 @@ function App() {
       {loadState === "ready" && !panelOpen && !selected && total === 0 && objects.length > 0 && <button className="no-map-results" type="button" onClick={clearFilters}>Ничего не найдено · Сбросить фильтры</button>}
       {loadState === "ready" && !panelOpen && !selected && !objects.length && <p className="no-map-results">Проекты пока не опубликованы</p>}
       <div className="map-credit">
-        {basemapHasErrors && mapLayers.base && <span role="status">Часть карты недоступна</span>}
+        {basemapHasErrors && mapLayers.base !== "plain" && <span role="status">Часть карты недоступна</span>}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
       </div>
 
@@ -894,6 +927,7 @@ function App() {
           type="button"
           className={"layer-toggle" + (layerMenuOpen ? " is-on" : "")}
           aria-expanded={layerMenuOpen}
+          aria-haspopup="dialog"
           aria-controls="map-layer-menu"
           aria-label="Настроить слои карты"
           onClick={() => setLayerMenuOpen((value) => !value)}
@@ -901,26 +935,18 @@ function App() {
         >
           <StackSimple size={20} weight="regular" /><span>Слои</span>
         </button>
-        {layerMenuOpen && (
-          <section className="layers-menu" id="map-layer-menu" aria-label="Настройки слоёв карты">
-            <div className="layers-menu-heading"><strong>Состав карты</strong></div>
-            {([
-              ["base", "Подложка OpenStreetMap"],
-              ["districts", "Границы и названия районов"],
-              ["settlements", "Подписи населённых пунктов"],
-            ] as Array<[keyof MapLayerVisibility, string]>).map(([key, label]) => (
-              <label className="layer-option" key={key}>
-                <input
-                  type="checkbox"
-                  checked={mapLayers[key]}
-                  onChange={() => setMapLayers((current) => ({ ...current, [key]: !current[key] }))}
-                />
-                <span>{label}</span>
-              </label>
-            ))}
-          </section>
-        )}
       </div>
+      {layerMenuOpen && <LayerPanel settings={selected ? {...mapLayers, mode:"points"} : mapLayers}
+        change={next => {
+          if (selected && next.mode !== "points") closeDetails();
+          setMapLayers(next);
+        }} close={() => setLayerMenuOpen(false)}/>}
+      {!selected && mapLayers.mode !== "points" && (
+        <button type="button" className="layer-key" title="Вернуться к меткам" aria-label="Вернуться к меткам проектов"
+          onClick={() => setMapLayers(current => ({...current, mode:"points"}))}>
+          {mapLayers.mode === "heat" ? <>Мало <i/> Много</> : <>Проекты по районам</>}<X size={15}/>
+        </button>
+      )}
 
       {selected && (
         <aside ref={detailRef} tabIndex={-1} className="detail-panel" aria-label="Карточка проекта">
@@ -932,9 +958,15 @@ function App() {
             <button className="icon-button" type="button" onClick={closeDetails} aria-label="Закрыть карточку"><X size={17} /></button>
           </div>
         </div>
+          {selectedIndex >= 0 && total > 1 && <div className="project-paging" role="group" aria-label="Проекты в текущем списке">
+            <button type="button" disabled={!selectedIndex} onClick={() => chooseObject(filteredObjects[selectedIndex - 1])} aria-label="Предыдущий проект"><CaretLeft size={17}/>Назад</button>
+            <span aria-live="polite">{selectedIndex + 1} из {total}</span>
+            <button type="button" disabled={selectedIndex === total - 1} onClick={() => chooseObject(filteredObjects[selectedIndex + 1])} aria-label="Следующий проект">Далее<CaretRight size={17}/></button>
+          </div>}
           <div className="detail-title-wrap">
+            <div className="project-direction"><CategoryBadge name={selected.category}/>{selected.category || EMPTY_CATEGORY_LABEL}</div>
             {(detail?.verification_status || selected.verification_status) === "demo" && <span className="demo-label">Демо-запись</span>}
-            <span className={"detail-status " + statusTone(detail?.status || selected.status)}>{detail?.status || selected.status}</span>
+            <span className={"detail-status " + statusTone(detail?.status || selected.status)}><StatusIcon status={statusTone(detail?.status || selected.status)}/>{detail?.status || selected.status}</span>
             <h2>{detail?.name || selected.name}</h2>
             <p><MapPin size={14} /> {[detail?.locality || selected.locality, detail?.district || selected.district].filter(Boolean).join(", ") || "ЕАО"}</p>
             {(detail?.coordinate_method || selected.coordinate_method) !== "demo" && (
@@ -949,7 +981,6 @@ function App() {
             <div><span>Год</span><strong>{detail?.year || selected.year || "—"}</strong></div>
           </div>
           <div className="detail-progress"><span style={{ width: progressWidth(detail?.progress ?? selected.progress) }} /></div>
-          <div className="detail-field"><span>Направление</span><strong>{detail?.category || selected.category || "Не указано"}</strong></div>
           <div className="detail-field"><span>Этап</span><strong>{detail?.stage || selected.stage || "Информация уточняется"}</strong></div>
           {(detail?.verification_status || selected.verification_status) !== "demo" && (detail?.description || selected.description_preview) && (
             <p className="detail-description">{detail?.description || selected.description_preview}</p>

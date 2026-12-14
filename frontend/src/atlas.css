@@ -315,6 +315,11 @@
 .object-discussion .post-comment:disabled{background:#e8eef8;color:#526682}
 .object-discussion .post-comment:enabled:hover{background:var(--brand-hover)}
 .object-discussion article{padding-top:12px;border-top:1px solid var(--line);margin-top:14px}
+.object-discussion .review-status{margin:4px 0 8px;font-size:13px;font-weight:650;color:#805000}
+.object-discussion .review-status.approved{color:#08724b}
+.object-discussion .review-status.rejected{color:#a12739}
+.object-discussion .own-review{margin:0;padding:12px;border:0;border-left:3px solid var(--blue);background:#f2f6fc;line-height:1.5}
+.object-discussion .own-review p{white-space:pre-wrap;max-height:14em;overflow:auto}
 .object-discussion time{float:right;color:#536783;font-size:13px}
 @media(max-width:370px){
   .reaction-row{gap:6px}

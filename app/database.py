@@ -2230,6 +2230,8 @@ def _feedback_is_rate_limited(
             return True
 
     if ip_hash:
+        if _count_feedback_votes(connection, since=daily_since, ip_hash=ip_hash) >= 4 * FEEDBACK_DAILY_LIMIT:
+            return True
         if _count_feedback_votes(
             connection,
             since=burst_since,

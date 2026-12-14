@@ -4,6 +4,14 @@
 
 Use `python server.py` or `docker compose up --build`. The local TOML config keeps development mode on so changes are easy to inspect. The Compose development stack publishes all three services for local diagnostics and now waits for the DB and backend health checks before starting dependent containers.
 
+## Public forms and rate limits
+
+The frontend and backend each apply the limits in `app/public_limits.py` before processing public API requests. Text submissions share a budget of six attempts per browser and twelve per IP per minute. Votes, status lookups, visits and reads have separate windows. Up to six public submissions can be processed simultaneously per process. Short windows reset on restart. SQLite retains submission quotas and duplicate checks across restarts.
+
+For deployments behind a reverse proxy, set `EAO_FRONTEND_TRUSTED_PROXY` to the exact IP of the immediate proxy as seen by the frontend. Set `EAO_BACKEND_TRUSTED_PROXY` to the IP of the frontend as seen by the backend. The local Python launcher defaults to a loopback frontend on the backend side. Compose requires explicit proxy IPs. Use stable addresses and have the edge proxy replace `X-Forwarded-For` with the actual client IP. Never trust arbitrary forwarded headers. Verify attribution from two client networks before enabling public submissions. Without those settings users may share the proxy's quota.
+
+At the HTTPS edge, enforce connection and request-body limits before buffering requests, and configure upstream traffic filtering for volumetric attacks. Application limits are process-local and cannot protect the network link. Keep authenticated uploads separate from small public JSON forms. Follow [OWASP API4](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) and [Waitress proxy settings](https://docs.pylonsproject.org/projects/waitress/en/latest/arguments.html#trusted-proxy).
+
 ## Production with Docker Compose
 
 1. Copy `.env.production.example` to `.env` and set the public HTTPS URL.

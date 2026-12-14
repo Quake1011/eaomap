@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CaretDown, ChatCircleText, Star, ThumbsDown, ThumbsUp } from "@phosphor-icons/react";
-import { sendFeedback, sendObjectReview, type MapObject, type ObjectFeedback } from "./api";
+import { sendFeedback, sendObjectReview, type MapObject, type ObjectFeedback, type ObjectReview } from "./api";
 
 type Vote = NonNullable<ObjectFeedback["user_vote"]>;
 const actions = [
@@ -13,17 +13,21 @@ export default function ObjectDiscussion({ project }: { project: MapObject }) {
   const [feedback, setFeedback] = useState(project.feedback);
   const [voting, setVoting] = useState<Vote | null>(null);
   const [voteError, setVoteError] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(project.reviews?.own_review));
   const [rating, setRating] = useState(0);
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<ObjectReview | null>(null);
   const [error, setError] = useState("");
   const reviews = project.reviews;
   const demo = project.verification_status === "demo" || project.coordinate_method === "demo";
   const canReview = demo || project.verification_status === "verified";
   const valid = rating > 0 && body.trim().length >= 10;
-  const pending = sent || reviews?.own_status === "pending";
+  const own = sent ?? reviews?.own_review;
+  const status = sent ? "pending" : reviews?.own_status;
+  const notice = status === "pending" ? "Ваш комментарий на проверке"
+    : status === "approved" ? "Ваш комментарий опубликован"
+    : status === "rejected" ? "Ваш комментарий отклонён" : "";
 
   async function react(vote: Vote) {
     if (!feedback?.can_vote || voting) return;
@@ -31,8 +35,9 @@ export default function ObjectDiscussion({ project }: { project: MapObject }) {
     setVoteError("");
     try {
       setFeedback(await sendFeedback(project.db_id, vote));
-    } catch {
-      setVoteError("Не удалось получить ответ. Откройте карточку снова, чтобы проверить голос.");
+    } catch (reason) {
+      setVoteError(reason instanceof Error && "status" in reason && reason.status === 429
+        ? reason.message : "Не удалось получить ответ. Откройте карточку снова, чтобы проверить голос.");
     } finally {
       setVoting(null);
     }
@@ -44,7 +49,7 @@ export default function ObjectDiscussion({ project }: { project: MapObject }) {
     setError("");
     try {
       await sendObjectReview(project.db_id, rating, body.trim());
-      setSent(true);
+      setSent({ rating, body: body.trim(), created_at: new Date().toISOString() });
       setBody("");
     } catch (reason) {
       setError(reason instanceof Error && !(reason instanceof TypeError)
@@ -73,17 +78,22 @@ export default function ObjectDiscussion({ project }: { project: MapObject }) {
         <>
           <button type="button" className="discussion-toggle" aria-expanded={open} aria-controls="object-comments" onClick={() => setOpen(!open)}>
             <ChatCircleText size={19} aria-hidden />
-            Комментарии · {reviews.count}
+            Комментарии{reviews.count || !notice ? ` · ${reviews.count}` : ""}
             {reviews.count > 0 && <span>★ {reviews.average.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}</span>}
             <CaretDown size={16} aria-hidden />
           </button>
+          {notice && <p role="status" className={`review-status ${status}`}>{notice}</p>}
           <div id="object-comments" hidden={!open}>
+            {own && <article className="own-review">
+              <strong>★ {own.rating} из 5</strong>
+              <time dateTime={own.created_at}>{dateFormat.format(new Date(own.created_at))}</time>
+              <p>{own.body}</p>
+              {status === "pending" && <small>До одобрения этот текст виден только вам в этом браузере и модераторам.</small>}
+            </article>}
             {demo && <small>Демообъект. Отзывы видны только в деморежиме и не входят в отчёт.</small>}
-            {pending ? <p role="status">Комментарий отправлен на проверку. После одобрения он появится здесь.</p>
-              : reviews.has_submitted ? <p role="status">Ваш комментарий опубликован.</p>
-              : (
+            {!sent && !reviews.has_submitted && (
                 <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-                  {reviews.own_status === "rejected" && <small>Модератор отклонил отзыв. Можно отправить новый.</small>}
+                  {status === "rejected" && <small>Можно написать новый комментарий.</small>}
                   <fieldset disabled={sending}>
                     <legend>Оцените качество работ</legend>
                     <div className="rating-stars">
@@ -105,7 +115,7 @@ export default function ObjectDiscussion({ project }: { project: MapObject }) {
                 </form>
               )}
             {reviews.count > reviews.reviews.length && <small>Последние {reviews.reviews.length} из {reviews.count}</small>}
-            {reviews.reviews.map((review, index) => (
+            {reviews.reviews.filter(review => !review.is_own || !own).map((review, index) => (
               <article key={review.created_at + index}>
                 <strong>★ {review.rating} из 5</strong>
                 <time dateTime={review.created_at}>{dateFormat.format(new Date(review.created_at))}</time>

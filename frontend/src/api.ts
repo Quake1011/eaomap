@@ -99,12 +99,13 @@ export type ObjectFeedback = {
   note?: string;
 };
 
-export type ObjectReview = { rating: number; body: string; created_at: string };
+export type ObjectReview = { rating: number; body: string; created_at: string; is_own?: boolean };
 export type ObjectReviews = {
   count: number;
   average: number;
   has_submitted: boolean;
   own_status: "" | "pending" | "approved" | "rejected";
+  own_review?: ObjectReview | null;
   reviews: ObjectReview[];
 };
 export type DatasetReadiness = {
@@ -252,6 +253,9 @@ export async function sendFeedback(id: number, vote: "like" | "dislike"): Promis
     body: JSON.stringify({ vote }),
   });
   const result = await response.json();
+  if (response.status === 429 && result.error === "rate_limited") {
+    throw Object.assign(new Error(result.message || "Слишком много оценок. Попробуйте позже."), { status: 429 });
+  }
   if ((!response.ok && response.status !== 409 && response.status !== 429)
       || typeof result?.can_vote !== "boolean" || !Number.isInteger(result.likes) || !Number.isInteger(result.dislikes)) {
     throw new Error(result?.error || "Не удалось отправить оценку");

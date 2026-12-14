@@ -12,9 +12,13 @@ import ClusterSource from "ol/source/Cluster.js";
 import VectorSource from "ol/source/Vector.js";
 import XYZ from "ol/source/XYZ.js";
 import TileLayer from "ol/layer/Tile.js";
+import ImageLayer from "ol/layer/Image.js";
+import Graticule from "ol/layer/Graticule.js";
+import ScaleLine from "ol/control/ScaleLine.js";
 import VectorLayer from "ol/layer/Vector.js";
 import AnimatedClusterLayer from "ol-ext/layer/AnimatedCluster.js";
-import CircleStyle from "ol/style/Circle.js";
+import { clusterMarker, groupByCategory, projectMarker } from "./mapMarkers";
+import { CategoryBadge, CategoryIcon } from "./projectSymbols";
 import Fill from "ol/style/Fill.js";
 import Stroke from "ol/style/Stroke.js";
 import Style from "ol/style/Style.js";
@@ -22,6 +26,8 @@ import type { StyleFunction } from "ol/style/Style.js";
 import Text from "ol/style/Text.js";
 import { Minus, Plus, Compass, X } from "@phosphor-icons/react";
 import { hasUsableMapPosition, type MapObject, type MapBundle } from "./api";
+import type { MapSettings } from "./MapSettings";
+import { projectDensity } from "./projectDensity";
 
 function motion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 360;
@@ -31,24 +37,21 @@ function viewPadding(map: OLMap) {
   const [width, height] = map.getSize() || [800, 600];
   const compact = width < 600;
   const narrow = window.matchMedia("(max-width: 760px)").matches;
-  const bottom = narrow ? 112 : 66;
-  return [Math.min(height * .2, 90), compact ? 36 : 82, Math.min(height * .29, bottom), compact ? 30 : 62];
+  const bottom = narrow ? 158 : 110;
+  return [Math.min(height * .2, 90), compact ? 36 : 82, Math.min(height * .32, bottom), compact ? 30 : 62];
 }
 
 // Canvas styles need resolved CSS color values.
 const PROGRAMME_BLUE = "#2e4ea4";
-const PROGRAMME_RED = "#ed1b2e";
+type Preview = { x: number; y: number; below: boolean; items: MapObject[] };
 
-export type MapLayerVisibility = {
-  base: boolean;
-  districts: boolean;
-  settlements: boolean;
-};
 type MapCanvasProps = {
   objects: MapObject[];
   selectedId: number | null;
   bundle: MapBundle | null;
-  layers: MapLayerVisibility;
+  layers: MapSettings;
+  dark: boolean;
+  onDistrict: (name: string) => void;
   mapObjectCount: number;
   activeDistrict: string;
   onSelect: (item: MapObject) => void;
@@ -61,6 +64,8 @@ export default function MapCanvas({
   selectedId,
   bundle,
   layers,
+  dark,
+  onDistrict,
   mapObjectCount,
   activeDistrict,
   onSelect,
@@ -70,15 +75,17 @@ export default function MapCanvas({
   const mapRef = useRef<OLMap | null>(null);
   const objectSourceRef = useRef<VectorSource<Feature<Point>> | null>(null);
   const [clusterCandidates, setClusterCandidates] = useState<MapObject[]>([]);
+  const [preview, setPreview] = useState<Preview | null>(null);
   const selectRef = useRef(onSelect);
   const selectedRef = useRef(selectedId);
   const previousView = useRef<{ center: number[]; zoom: number } | null>(null);
-  const layersRef = useRef(layers);
+  const syncLayers = useRef<((settings: MapSettings, night: boolean, selected: boolean) => void) | null>(null);
+  const districtRef = useRef(onDistrict);
   const activeDistrictRef = useRef(activeDistrict);
   const tileErrorRef = useRef(onTileError);
   selectRef.current = onSelect;
   selectedRef.current = selectedId;
-  layersRef.current = layers;
+  districtRef.current = onDistrict;
   activeDistrictRef.current = activeDistrict;
   tileErrorRef.current = onTileError;
 
@@ -88,6 +95,12 @@ export default function MapCanvas({
     const geoJson = new GeoJSON();
     const objectSource = new VectorSource<Feature<Point>>();
     objectSourceRef.current = objectSource;
+    let mode: MapSettings["mode"] = "points";
+    let night = false;
+    let showNames = true;
+    let showBorders = true;
+    const totals = new Map<string, number>();
+    let highest = 1;
 
     const tileSource = new XYZ({
       url: "/api/map-tiles/osm/{z}/{x}/{y}.png",
@@ -110,7 +123,7 @@ export default function MapCanvas({
     }
     const regionLayer = new VectorLayer({
       source: regionSource,
-      style: new Style({ fill: new Fill({ color: "rgba(0,174,239,.12)" }), stroke: new Stroke({ color: PROGRAMME_BLUE, width: 2 }) }),
+      style: () => new Style({ fill: new Fill({ color: "rgba(0,174,239,.10)" }), stroke: new Stroke({ color: night ? "#85cfff" : PROGRAMME_BLUE, width: 2 }) }),
       zIndex: 1,
     });
 
@@ -124,9 +137,13 @@ export default function MapCanvas({
       style: (feature) => {
         const name = String(feature.get("name") || "");
         const active = Boolean(activeDistrictRef.current) && name === activeDistrictRef.current;
+        const count = totals.get(name) || 0;
+        const tint = night ? "40,181,245" : "22,92,198";
+        const area = mode === "counts" ? `rgba(${tint},${count ? .16 + .58*count/highest : .02})`
+          : active ? "rgba(0,174,239,.24)" : "rgba(255,255,255,.025)";
         return new Style({
-          fill: new Fill({ color: active ? "rgba(0,174,239,.24)" : "rgba(255,255,255,.025)" }),
-          stroke: new Stroke({ color: active ? PROGRAMME_BLUE : "rgba(52,101,175,.75)", width: active ? 2 : 1.25, lineDash: active ? undefined : [5, 4] }),
+          fill: new Fill({ color: area }),
+          stroke: showBorders ? new Stroke({ color: night ? "#94ceff" : active ? PROGRAMME_BLUE : "rgba(52,101,175,.8)", width: active ? 2 : 1.25, lineDash: active ? undefined : [5, 4] }) : undefined,
         });
       },
       zIndex: 2,
@@ -135,6 +152,7 @@ export default function MapCanvas({
     const clusterSource = new ClusterSource<Feature<Point>>({ source: objectSource, distance: 54, minDistance: 14 });
     // Move place labels outside marker circles, including after a filter change.
     const labelShift = (point: Point, resolution: number, label: string) => {
+      if (mode !== "points") return 0;
       const [x, y] = point.getCoordinates();
       const dx = (label.length * 3.6 + 25) * resolution;
       const dy = 82 * resolution;
@@ -155,8 +173,21 @@ export default function MapCanvas({
       source: districtLabelSource,
       declutter: true,
       style: (feature, resolution) => {
-        if (resolution > 980) return undefined;
         const name = String(feature.get("name") || "");
+        if (mode === "counts") {
+          const label = name.replace(/ район$/i, "").replace(/^городской округ /i, "");
+          const compact = resolution > 820;
+          const city = /^городской округ /i.test(name);
+          return new Style({text:new Text({
+            text: (showNames && !compact ? label + "\n" : "") + (totals.get(name) || 0),
+            font: "800 13px Manrope, sans-serif",
+            fill: new Fill({color:night ? "#fff" : "#102761"}),
+            backgroundFill: new Fill({color:night ? "#142944" : "#ffffff"}),
+            offsetY: compact && city ? -20 : 0,
+            padding: compact ? [2,4,2,4] : [4,7,4,7], overflow: true,
+          })});
+        }
+        if (resolution > 980) return undefined;
         const active = name === activeDistrictRef.current;
         const offsetY = labelShift(feature.getGeometry() as Point, resolution, name);
         if (offsetY === undefined) return undefined;
@@ -164,8 +195,8 @@ export default function MapCanvas({
           text: new Text({
             text: name.replace(/ район$/i, " р-н"),
             font: active ? "700 12px Manrope, sans-serif" : "600 11px Manrope, sans-serif",
-            fill: new Fill({ color: active ? "#144397" : "#39537a" }),
-            stroke: new Stroke({ color: "rgba(255,255,255,.9)", width: 3 }),
+            fill: new Fill({ color: night ? "#c8e3ff" : active ? "#144397" : "#39537a" }),
+            stroke: new Stroke({ color: night ? "#112137" : "rgba(255,255,255,.9)", width: 3 }),
             textAlign: "center",
             offsetY,
           }),
@@ -197,8 +228,8 @@ export default function MapCanvas({
             text: name,
             offsetY,
             font: center ? "800 13px Manrope, sans-serif" : "650 11px Manrope, sans-serif",
-            fill: new Fill({ color: center ? "#102761" : "#506481" }),
-            stroke: new Stroke({ color: "rgba(255,255,255,.96)", width: 3.5 }),
+            fill: new Fill({ color: night ? "#f5faff" : center ? "#102761" : "#506481" }),
+            stroke: new Stroke({ color: night ? "#112137" : "rgba(255,255,255,.96)", width: 3.5 }),
           }),
         });
       },
@@ -209,65 +240,41 @@ export default function MapCanvas({
       districtLabelLayer.changed();
       settlementLayer.changed();
     });
-    const markerStyleCache = new Map<string, Style | Style[]>();
+    const markerStyles = new WeakMap<Feature<Point>, Style>();
+    const icons = new Map<string, ReturnType<typeof projectMarker>>();
     const markerStyle: StyleFunction = (candidate) => {
       const feature = candidate as Feature<Point>;
       const members = feature.get("features") as Feature<Point>[] | undefined;
-      const count = members?.length || 0;
-      if (!count || !members) return undefined;
-      const selected = selectedRef.current !== null
-        ? members.find(member => (member.get("object") as MapObject | undefined)?.db_id === selectedRef.current)
-        : undefined;
-      if (selected) {
-        return new Style({
-          geometry: selected.getGeometry(),
-          image: new CircleStyle({
-            radius: 11,
-            fill: new Fill({ color: PROGRAMME_RED }),
-            stroke: new Stroke({ color: "#fff", width: 3 }),
-          }),
-          zIndex: 14,
-        });
-      }
-      const current = members[0]?.get("object") as MapObject | undefined;
-      if (!current) return undefined;
-      if (count === 1) {
-        const color = PROGRAMME_BLUE;
-        const cacheKey = "point";
-        const cached = markerStyleCache.get(cacheKey);
-        if (cached) return cached;
+      if (!members?.length) return;
+      const selected = selectedRef.current === null ? undefined
+        : members.find(member => member.get("object")?.db_id === selectedRef.current);
+      const cached = markerStyles.get(feature);
+      if (!selected && cached) return cached;
+      if (selected || members.length === 1) {
+        const member = selected || members[0];
+        const name = member.get("object").category;
+        const key = String(Boolean(selected)) + name;
+        if (!icons.has(key)) icons.set(key, projectMarker(name, Boolean(selected)));
         const style = new Style({
-          image: new CircleStyle({
-            radius: 8,
-            fill: new Fill({ color }),
-            stroke: new Stroke({ color: "#fff", width: 3 }),
-          }),
+          geometry: member.getGeometry(),
+          image: icons.get(key),
+          zIndex: selected ? 14 : 9,
         });
-        markerStyleCache.set(cacheKey, style);
+        if (!selected) markerStyles.set(feature, style);
         return style;
       }
-
-      const clusterColor = PROGRAMME_BLUE;
-      const cacheKey = `cluster:${count}`;
-      const cached = markerStyleCache.get(cacheKey);
-      if (cached) return cached;
-      const clusterRadius = Math.min(24, 12 + Math.log2(count) * 1.5);
       const style = new Style({
-        image: new CircleStyle({
-          radius: clusterRadius,
-          fill: new Fill({ color: clusterColor }),
-          stroke: new Stroke({ color: "#fff", width: 2.5 }),
-        }),
+        image: clusterMarker(members.map(member => member.get("object"))),
         text: new Text({
-          text: String(count),
-          font: "700 14px Manrope, sans-serif",
-          fill: new Fill({ color: "#fff" }),
+          text: String(members.length),
+          font: "800 14px Manrope, sans-serif",
+          fill: new Fill({ color: "#162f59" }),
           textAlign: "center",
           textBaseline: "middle",
         }),
         zIndex: 10,
       });
-      markerStyleCache.set(cacheKey, style);
+      markerStyles.set(feature, style);
       return style;
     };
     const markerLayer = new AnimatedClusterLayer({
@@ -281,20 +288,81 @@ export default function MapCanvas({
       zIndex: 10,
     });
 
+    const density = new ImageLayer({source:projectDensity(objectSource), zIndex:3, visible:false});
+    const grid = new Graticule({
+      showLabels:true, wrapX:false, visible:false, zIndex:3,
+      strokeStyle:new Stroke({color:"rgba(100,136,182,.68)", width:1, lineDash:[3,4]}),
+      lonLabelPosition:.22, latLabelPosition:.08,
+    });
+    const scale = new ScaleLine({units:"metric",minWidth:54});
     const initialCenter = bundle.bounds
       ? fromLonLat([(bundle.bounds[0] + bundle.bounds[2]) / 2, (bundle.bounds[1] + bundle.bounds[3]) / 2])
       : fromLonLat([132.9, 48.8]);
     const map = new OLMap({
       target: targetRef.current,
-      layers: [tileLayer, regionLayer, districtLayer, districtLabelLayer, settlementLayer, markerLayer],
+      layers: [tileLayer, regionLayer, districtLayer, density, grid, districtLabelLayer, settlementLayer, markerLayer],
       view: new View({ center: initialCenter, zoom: 7, minZoom: 4, maxZoom: 19, constrainResolution: false, smoothResolutionConstraint: true, enableRotation: false }),
       controls: [],
       maxTilesLoading: 16,
     });
     mapRef.current = map;
+    syncLayers.current = (settings, isDark, selected) => {
+      const nextMode = selected ? "points" : settings.mode;
+      if (nextMode !== mode) {
+        dismissPreview();
+        setClusterCandidates([]);
+      }
+      mode = nextMode;
+      night = isDark;
+      showNames = settings.names;
+      showBorders = settings.districts;
+      totals.clear();
+      if (mode === "counts") {
+        objectSource.forEachFeature(feature => {
+          const name = (feature.get("object") as MapObject).district;
+          totals.set(name,(totals.get(name) || 0) + 1);
+        });
+        highest = Math.max(1,...totals.values());
+      }
+      tileLayer.setVisible(settings.base !== "plain");
+      regionLayer.setVisible(settings.region);
+      districtLayer.setVisible(showBorders || mode === "counts");
+      districtLabelLayer.setVisible(showNames || mode === "counts");
+      settlementLayer.setVisible(settings.settlements);
+      markerLayer.setVisible(mode === "points");
+      density.setVisible(mode === "heat");
+      grid.setVisible(settings.grid);
+      if (settings.scale && !scale.getMap()) map.addControl(scale);
+      if (!settings.scale && scale.getMap()) map.removeControl(scale);
+      districtLabelLayer.setZIndex(mode === "counts" ? 7 : 4);
+      for (const layer of [regionLayer,districtLayer,districtLabelLayer,settlementLayer,markerLayer]) layer.changed();
+    };
+
+    const heatItems = (coordinate: number[]) => {
+      const radius = 36 * (map.getView().getResolution() || 1);
+      const [x,y] = coordinate;
+      return objectSource.getFeaturesInExtent([x-radius,y-radius,x+radius,y+radius])
+        .filter(feature => {
+          const [px,py] = feature.getGeometry()!.getCoordinates();
+          return Math.hypot(px-x, py-y) <= radius;
+        })
+        .map(feature => feature.get("object") as MapObject);
+    };
 
     map.on("singleclick", (event) => {
       setClusterCandidates([]);
+      if (mode === "counts") {
+        const name = map.forEachFeatureAtPixel(event.pixel, feature => feature.get("name") as string,
+          {layerFilter: layer => layer === districtLabelLayer || layer === districtLayer});
+        if (name && totals.get(name)) districtRef.current(name);
+        return;
+      }
+      if (mode === "heat") {
+        const items = heatItems(event.coordinate);
+        if (items.length === 1) selectRef.current(items[0]);
+        else setClusterCandidates(items);
+        return;
+      }
       let hit: Feature | undefined;
       map.forEachFeatureAtPixel(event.pixel, (feature, layer) => {
         if (layer !== markerLayer) return false;
@@ -332,13 +400,38 @@ export default function MapCanvas({
       });
     }
 
+    const viewport = map.getViewport()!;
+    let hovered: Feature<Point> | undefined;
+    const dismissPreview = () => {
+      hovered = undefined;
+      viewport.style.cursor = "";
+      setPreview(null);
+    };
+    viewport.addEventListener("pointerleave", dismissPreview);
+    map.on("movestart", dismissPreview);
     map.on("pointermove", event => {
-      if (event.dragging) return;
-      const viewport = map.getViewport();
-      if (!viewport) return;
-      viewport.style.cursor = map.hasFeatureAtPixel(event.pixel, {
+      if (event.dragging || ("pointerType" in event.originalEvent && event.originalEvent.pointerType === "touch")) return;
+      if (mode !== "points") {
+        const clickable = mode === "heat" ? heatItems(event.coordinate).length :
+          map.forEachFeatureAtPixel(event.pixel, feature => totals.get(feature.get("name")),
+            {layerFilter: layer => layer === districtLabelLayer || layer === districtLayer});
+        viewport.style.cursor = clickable ? "pointer" : "";
+        return;
+      }
+      const hit = map.forEachFeatureAtPixel(event.pixel, feature => feature as Feature<Point>, {
         layerFilter: layer => layer === markerLayer, hitTolerance: 6,
-      }) ? "pointer" : "";
+      });
+      if (hovered === hit) return;
+      if (!hit) return dismissPreview();
+      hovered = hit;
+      viewport.style.cursor = "pointer";
+      const members = hit.get("features") as Feature<Point>[];
+      const [x, y] = map.getPixelFromCoordinate(hit.getGeometry()!.getCoordinates());
+      setPreview({
+        x: Math.max(130, Math.min(viewport.clientWidth - 130, x)),
+        y, below: y < 175,
+        items: members.map(member => member.get("object")),
+      });
     });
     const resizeObserver = new ResizeObserver(() => {
       map.updateSize();
@@ -350,8 +443,11 @@ export default function MapCanvas({
     });
     resizeObserver.observe(targetRef.current);
     return () => {
+      viewport.removeEventListener("pointerleave", dismissPreview);
       resizeObserver.disconnect();
       map.setTarget(undefined);
+      map.dispose();
+      syncLayers.current = null;
       mapRef.current = null;
       objectSourceRef.current = null;
     };
@@ -361,6 +457,7 @@ export default function MapCanvas({
     const source = objectSourceRef.current;
     if (!source) return;
     setClusterCandidates([]);
+    setPreview(null);
     const existingById = new Map<number, Feature<Point>>();
     const duplicateFeatures: Feature<Point>[] = [];
     for (const feature of source.getFeatures()) {
@@ -406,20 +503,12 @@ export default function MapCanvas({
   }, [objects, bundle]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const mapLayers = map.getLayers().getArray();
-    mapLayers[0]?.setVisible(layers.base);
-    mapLayers[2]?.setVisible(layers.districts);
-    mapLayers[3]?.setVisible(layers.districts);
-    mapLayers[4]?.setVisible(layers.settlements);
-  }, [layers, bundle]);
+    syncLayers.current?.(layers, dark, selectedId !== null);
+  }, [layers, dark, objects, bundle, selectedId, activeDistrict]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.getLayers().item(2)?.changed();
-    map.getLayers().item(3)?.changed();
     if (!bundle || selectedRef.current !== null) return;
     if (!activeDistrict) {
       map.getView().fit(transformExtent(bundle.bounds, "EPSG:4326", "EPSG:3857"), {
@@ -442,7 +531,6 @@ export default function MapCanvas({
 
   useEffect(() => {
     const map = mapRef.current;
-    map?.getLayers().item(5)?.changed();
     if (!map) return;
     const view = map.getView();
     if (selectedId === null) {
@@ -465,12 +553,6 @@ export default function MapCanvas({
     }
   }, [selectedId, bundle]);
 
-  useEffect(() => {
-    const map = mapRef.current;
-    const layer = map?.getLayers().item(0);
-    layer?.setVisible(layersRef.current.base);
-  }, [bundle]);
-
   const zoomBy = (amount: number) => {
     const view = mapRef.current?.getView();
     if (!view) return;
@@ -492,11 +574,25 @@ export default function MapCanvas({
   return (
     <div className="map-frame">
       <div ref={targetRef} className="map-target" tabIndex={0} role="region" aria-label={`Карта объектов развития ЕАО, ${mapObjectCount} объектов с координатами`} />
+      {preview && !selectedId && !clusterCandidates.length && (
+        <div className={"marker-preview" + (preview.below ? " below" : "")} style={{ left: preview.x, top: preview.y }} aria-hidden="true">
+          {preview.items.length === 1 ? <>
+            <strong>{preview.items[0].name}</strong>
+            <span>{preview.items[0].category} · {preview.items[0].status}</span>
+          </> : <>
+            <strong>Проектов рядом · {preview.items.length}</strong>
+            <div className="preview-counts">
+              {groupByCategory(preview.items).map(([name, count]) => <span key={name}><CategoryIcon name={name} size={18}/>{count}</span>)}
+            </div>
+            <span>Нажмите, чтобы посмотреть</span>
+          </>}
+        </div>
+      )}
       <div className="map-controls" aria-label="Управление картой">
-        <button type="button" aria-label="Увеличить масштаб" onClick={() => zoomBy(1)}><Plus size={18} weight="bold" /></button>
-        <button type="button" aria-label="Уменьшить масштаб" onClick={() => zoomBy(-1)}><Minus size={18} weight="bold" /></button>
+        <button type="button" aria-label="Увеличить масштаб" title="Приблизить" onClick={() => zoomBy(1)}><Plus size={18} weight="bold" /></button>
+        <button type="button" aria-label="Уменьшить масштаб" title="Отдалить" onClick={() => zoomBy(-1)}><Minus size={18} weight="bold" /></button>
         <span className="map-control-divider" />
-        <button type="button" aria-label="Показать область целиком" onClick={resetView}><Compass size={18} weight="regular" /></button>
+        <button type="button" aria-label="Показать область целиком" title="Показать область целиком" onClick={resetView}><Compass size={20} weight="duotone" /></button>
       </div>
       {clusterCandidates.length > 0 && (
         <section className="map-cluster-picker" aria-label={`Объекты рядом: ${clusterCandidates.length}`}>
@@ -507,6 +603,7 @@ export default function MapCanvas({
           <div className="map-cluster-picker-list">
             {clusterCandidates.map((item) => (
               <button type="button" key={item.db_id} onClick={() => { setClusterCandidates([]); selectRef.current(item); }}>
+                <CategoryBadge name={item.category}/>
                 <strong>{item.name}</strong>
                 <span className="map-cluster-item-meta">
                   {item.status} · {item.category || "Без категории"} · {item.locality || item.district}

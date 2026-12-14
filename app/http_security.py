@@ -5,6 +5,8 @@ from time import monotonic
 
 from flask import Flask, Response, jsonify, request
 
+from app.public_limits import PublicLimits
+
 
 def protect_http(app: Flask, *, backend: bool = False, public_origins: tuple[str, ...] = ()) -> None:
     # The largest supported upload is a 30 MiB batch plus multipart headers.
@@ -27,15 +29,13 @@ def protect_http(app: Flask, *, backend: bool = False, public_origins: tuple[str
             if not (public_vote and origin in public_origins):
                 return jsonify(error="origin_not_allowed"), 403
         login = path in {"/api/admin/login", "/admin/login", "/admin/legacy/login"}
-        if login or (public_vote and path.endswith(("/feedback", "/reviews"))):
+        if login:
             request.max_content_length = 32 * 1024
         if not backend or not login:
             return None
 
         # Both login forms share a bounded per-source window in this backend.
         address = request.remote_addr or ""
-        if address in {"127.0.0.1", "::1"}:
-            address = request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or address
         with lock:
             now = monotonic()
             recent = attempts.setdefault(address, deque())
@@ -49,6 +49,11 @@ def protect_http(app: Flask, *, backend: bool = False, public_origins: tuple[str
             recent.append(now)
         return None
 
+    # Run before frontend proxy buffering, and before database work on the backend.
+    limits = PublicLimits()
+    app.before_request(limits.guard)
+    app.teardown_request(limits.release)
+
     @app.after_request
     def protect_response(response: Response) -> Response:
         headers = response.headers
@@ -56,6 +61,6 @@ def protect_http(app: Flask, *, backend: bool = False, public_origins: tuple[str
         headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'")
-        if request.path.startswith(("/admin", "/api/admin/", "/api/objects/")):
+        if request.path.startswith(("/admin", "/api/admin/", "/api/objects/", "/api/public/objects/", "/api/engagement/")):
             headers["Cache-Control"] = "private, no-store"
         return response

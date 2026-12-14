@@ -189,8 +189,7 @@ def _with_client_cookie(response: Response, token: str, created: bool) -> Respon
 
 
 def _request_ip_address() -> str | None:
-    forwarded = str(request.headers.get("X-Forwarded-For", "")).split(",", 1)[0].strip()
-    return forwarded or request.remote_addr
+    return request.remote_addr
 
 
 @civic_api.post("/api/engagement/visit")
@@ -510,6 +509,9 @@ def create_public_object_review(object_id: int) -> tuple[Response, int] | Respon
             "message": "Оценки доступны только для объектов с подтверждённым источником.",
         })
         response.status_code = 409
+    elif outcome[0] == "duplicate":
+        response = jsonify({"error": "duplicate_review", "message": "Такой текст уже отправляли за последние сутки. Опишите особенности этого объекта."})
+        response.status_code = 409
     elif outcome[0] == "already_submitted":
         response = jsonify({"error": "already_submitted", "message": "Вы уже отправили отзыв об этом объекте."})
         response.status_code = 409
@@ -654,7 +656,10 @@ def public_create_idea() -> tuple[Response, int] | Response:
         )
     except ValueError:
         return _with_client_cookie(jsonify({"error": "invalid_idea"}), token, created), 400
-    if outcome == "rate_limited":
+    if outcome == "duplicate":
+        response = jsonify({"error": "duplicate_idea", "message": "Предложение с таким описанием уже отправлено."})
+        response.status_code = 409
+    elif outcome == "rate_limited":
         response = jsonify({"error": "rate_limited", "message": "Лимит предложений достигнут. Попробуйте завтра."})
         response.status_code = 429
     else:

@@ -31,6 +31,7 @@ services:
         condition: service_healthy
     environment:
       BACKEND_HOST: 0.0.0.0
+      EAO_BACKEND_TRUSTED_PROXY: ${EAO_BACKEND_TRUSTED_PROXY:-}
       BACKEND_PORT: "8001"
       PORT: "8001"
       EAO_DEV: "0"
@@ -63,6 +64,7 @@ services:
         condition: service_healthy
     environment:
       FRONTEND_HOST: 0.0.0.0
+      EAO_FRONTEND_TRUSTED_PROXY: ${EAO_FRONTEND_TRUSTED_PROXY:-}
       FRONTEND_PORT: "8000"
       EAO_DEV: "0"
       EAO_BACKEND_PUBLIC_URL: http://backend:8001

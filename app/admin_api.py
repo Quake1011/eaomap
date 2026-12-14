@@ -112,12 +112,6 @@ def authorize_admin_api() -> Response | tuple[Response, int] | None:
 
 
 def _request_ip_address() -> str:
-    forwarded = str(request.headers.get("X-Forwarded-For", "")).strip()
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    real_ip = str(request.headers.get("X-Real-IP", "")).strip()
-    if real_ip:
-        return real_ip
     return str(request.remote_addr or "").strip()
 
 
