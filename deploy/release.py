@@ -50,7 +50,7 @@ def prepare(context):
     for file in modern.rglob("*"):
         if not file.is_file():
             continue
-        if file.suffix not in {".js", ".css", ".woff2", ".svg", ".png", ".html", ".webmanifest", ".json"}:
+        if file.suffix not in {".js", ".css", ".woff2", ".svg", ".png", ".ico", ".html", ".webmanifest", ".json"}:
             raise ValueError(f"Unexpected build asset: {file.name}")
     shutil.copytree(modern, static / "modern")
     run("node", "frontend/scripts/release-assets.mjs", static)

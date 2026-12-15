@@ -233,7 +233,7 @@ def create_app() -> Flask:
 
     @app.get("/favicon.ico")
     def favicon() -> object:
-        return Response(status=204)
+        return app.send_static_file("modern/favicon.ico")
 
     @app.get("/health")
     def health() -> object:

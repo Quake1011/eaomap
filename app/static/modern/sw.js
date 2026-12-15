@@ -1,8 +1,12 @@
-const BUILD_VERSION = "2a40f34052e7";
-const CACHE_SEQUENCE = "1797292222376-2a40f34052e7";
+const BUILD_VERSION = "19eeb6db3ab2";
+const CACHE_SEQUENCE = "1797292769843-19eeb6db3ab2";
 const SHELL_CACHE = `eao-map-shell-v11-${CACHE_SEQUENCE}`;
 const ASSET_CACHE = `eao-map-assets-v11-${CACHE_SEQUENCE}`;
-const APP_SHELL = ["/", "/static/modern/manifest.webmanifest", "/icons/eao-192.png", "/icons/eao-512.png"];
+const APP_SHELL = [
+  "/", "/static/modern/manifest.webmanifest", "/static/modern/favicon.ico",
+  "/static/modern/icons/eao.svg?v=2", "/static/modern/icons/eao-32.png", "/static/modern/icons/apple-touch-icon.png",
+  "/icons/eao-192.png?v=2", "/icons/eao-512.png?v=2", "/icons/eao-maskable-512.png",
+];
 const ASSET_PREFIX = "/static/modern/assets/";
 const PRECACHE_MANIFEST = "/static/modern/precache-manifest.json";
 const CLIENT_ROUTES = new Set(["/", "/modern", "/modern/", "/results", "/results/", "/privacy", "/privacy/"]);
@@ -112,6 +116,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (APP_SHELL.includes(url.pathname + url.search)) {
+    event.respondWith(caches.open(SHELL_CACHE).then(async cache => (await cache.match(request)) || fetch(request)));
+    return;
+  }
   if (!url.pathname.startsWith(ASSET_PREFIX)) return;
   event.respondWith((async () => {
     const cache = await caches.open(ASSET_CACHE);

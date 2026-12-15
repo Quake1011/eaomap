@@ -186,7 +186,7 @@ def create_app() -> Flask:
 
     @app.get("/favicon.ico")
     def favicon() -> object:
-        return Response(status=204)
+        return send_from_directory(modern_client_dir, "favicon.ico", mimetype="image/x-icon", max_age=86400)
 
     @app.get("/health")
     def health() -> object:
