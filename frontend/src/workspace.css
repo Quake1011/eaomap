@@ -33,7 +33,7 @@
 .access-password button,.drawer-trigger,.guide-trigger,.team-manual header button {display:inline-flex;justify-content:center;align-items:center;min-height:40px;min-width:40px;border:none;border-radius:8px;background:transparent;color:var(--brand);cursor:pointer}
 .access-password button {position:absolute;bottom:0;right:2px;width:44px}
 .admin-login-card details {font-size:13px;color:var(--muted);line-height:1.6;margin:20px 0 5px;padding-bottom:18px;border-bottom:1px solid var(--line)}
-.admin-login-card summary,.team-manual summary {cursor:pointer;color:var(--brand);font-weight:700}
+.admin-login-card summary {cursor:pointer;color:var(--brand);font-weight:700}
 .admin-login-card .admin-back-link {margin:6px 0 -10px}
 .admin-view .admin-primary-button:hover:not(:disabled) {background:#14377d}
 
@@ -85,9 +85,9 @@
 .catalog-preferences,.catalog-preferences label,.editor-steps {display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
 .catalog-preferences {margin:12px 0}
 .catalog-preferences label {margin-left:auto}
-.catalog-preferences :is(button,select),.editor-steps button,.team-manual details button,.session-warning button {display:inline-flex;gap:6px;align-items:center;justify-content:center;color:var(--brand);background:#fff;cursor:pointer;border:1px solid var(--line);border-radius:7px;padding:6px 10px;min-height:36px;font:700 13px/1.4 Manrope,system-ui,sans-serif}
+.catalog-preferences :is(button,select),.editor-steps button,.session-warning button {display:inline-flex;gap:6px;align-items:center;justify-content:center;color:var(--brand);background:#fff;cursor:pointer;border:1px solid var(--line);border-radius:7px;padding:6px 10px;min-height:36px;font:700 13px/1.4 Manrope,system-ui,sans-serif}
 .catalog-preferences button:disabled {color:#65758a;cursor:default}
-.catalog-preferences [aria-pressed=true],.catalog-preferences button:hover:enabled,.editor-steps button:hover,.team-manual details button:hover {background:var(--tint);border-color:#abc1ed}
+.catalog-preferences [aria-pressed=true],.catalog-preferences button:hover:enabled,.editor-steps button:hover {background:var(--tint);border-color:#abc1ed}
 .editor-steps {margin-bottom:14px}
 [id^="editor-section-"] {scroll-margin-top:78px}
 .admin-shell .admin-form-actions {background:var(--paper);flex-wrap:wrap}
@@ -101,23 +101,13 @@
 .manual-shade,.viewer-backdrop,.drawer-dismiss {position:fixed;z-index:200;inset:0;background:#081b3d73;overscroll-behavior:contain}
 .manual-shade {display:flex;justify-content:flex-end}
 .team-manual {display:flex;flex-direction:column;width:min(100%,570px);height:100dvh;background:#fff;font-size:15px;line-height:1.65;box-shadow:-10px 0 48px #071b4326}
-.team-manual header,.team-manual>label {display:flex;align-items:center;gap:14px;color:var(--brand)}
+.team-manual header {display:flex;align-items:center;gap:14px;color:var(--brand)}
 .team-manual header {padding:24px 22px 18px}
 .team-manual h2,.team-manual p {margin:0}
 .team-manual h2 {font-size:20px;line-height:1.25;color:var(--ink)}
 .team-manual header p {font-size:13px;color:var(--muted)}
 .team-manual header button {margin-left:auto}
-.team-manual>label {margin:0 22px 18px;padding:0 12px;border:1px solid #cdd8e8;border-radius:8px}
-.team-manual>label:focus-within {outline:2px solid var(--brand)}
 .team-manual input {min-width:0;width:100%;border:0;outline:0;font:inherit;color:var(--ink);background:white;min-height:44px}
-.manual-scroll {overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--line);padding:0 22px 60px}
-.manual-scroll details {border-bottom:1px solid var(--line);padding:16px 0}
-.manual-scroll summary {color:var(--ink);font-size:16px}
-.manual-scroll details[open] summary,.manual-scroll li::marker {color:var(--brand);font-weight:800}
-.manual-scroll ol {padding-left:24px}
-.manual-scroll li {padding-left:5px;margin-bottom:10px}
-.manual-scroll p {padding:14px 16px;background:var(--tint);border-radius:8px;font-size:14px}
-.manual-scroll button {margin-top:14px}
 
 /* Photo & video viewer */
 .viewer-backdrop {z-index:6000;display:grid;place-items:center;background:#050f23dc;padding:3vh 3vw;font:500 14px/1.45 Manrope,system-ui,sans-serif;color:white}
@@ -187,8 +177,6 @@
   .viewer-copy {font-size:13px}
   .team-manual header {padding-inline:14px;gap:10px}
   .team-manual h2 {font-size:17px}
-  .manual-scroll {padding-inline:16px}
-  .team-manual>label {margin-inline:16px}
 }
 @media (max-width:390px) {
   .admin-login-card .admin-brand {grid-template-columns:110px 1fr;gap:10px}
@@ -206,7 +194,6 @@
 .admin-document:has(.manual-shade,.drawer-open,.viewer-backdrop) {overflow:hidden}
 .admin-shell .admin-page-heading h1,.team-manual h2 {font-weight:780}
 .admin-shell .admin-back-link {display:flex;margin:0 0 10px;color:var(--brand);font-weight:650;font-size:13px}
-.manual-scroll ol {list-style:decimal}
 .admin-shell:has(.admin-page-content .brand-wait,.admin-notification-popover .brand-wait) .workspace-loading {display:none}
 .admin-shell .admin-metric {min-width:0;grid-template-columns:32px minmax(0,1fr)}
 .admin-shell .metric-note {font-size:12px;line-height:1.45;color:var(--muted);margin-top:5px}

@@ -112,11 +112,10 @@
 }
 :root[data-theme=dark] .admin-view :is(input,textarea)::placeholder {color:var(--text-faint)}
 :root[data-theme=dark] .admin-view :is(input,textarea,select):focus {outline:2px solid var(--brand);outline-offset:1px}
-:root[data-theme=dark] .admin-view .team-manual>label {background:var(--page);border-color:var(--line-strong)}
 :root[data-theme=dark] .admin-view .team-manual input:focus {outline:none}
 :root[data-theme=dark] .admin-view :is(.admin-table th,.admin-table tbody tr:hover,.admin-search,.admin-photo-stage-guide,
   .admin-notification-item,.admin-sidebar-bottom>a,.admin-secondary-button,.admin-icon-button,.catalog-preferences button,
-  .team-manual details button,.editor-steps button,.admin-location-results button,.admin-photo-slot-head,
+  .editor-steps button,.admin-location-results button,.admin-photo-slot-head,
   .department-history,.department-security-note,.department-actions-readonly,.department-prior-response,
   .department-response-form,.department-file-picker,.department-closed-note,.department-report-summary,
   .engagement-assignment-row,.engagement-poll-options,.department-action-list,.engagement-eligibility-note,.engagement-report-history,.engagement-linked-project,
