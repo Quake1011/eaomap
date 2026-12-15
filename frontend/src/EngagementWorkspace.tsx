@@ -1,3 +1,4 @@
+import { EditorField } from "./EditorField";
 import { BrandLoader } from "./BrandLoader";
 import { adminFetch } from "./adminClient";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -344,8 +345,12 @@ function EngagementWorkspace() {
               </div></details> : null}
               <div className="engagement-edit-grid">
                 <label><span>Статус</span><select value={String(edit.status || report.status)} onChange={(event) => setReportEdits((current) => ({ ...current, [report.id]: { ...current[report.id], status: event.target.value } }))}>{[["received", "Получено"], ["reviewing", "На проверке"], ["forwarded", "Передано ответственным"], ["resolved", "Решено"], ["closed", "Закрыто"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-                <label><span>Обновление для жителя</span><textarea rows={2} value={String(edit.public_update ?? report.public_update ?? "")} onChange={(event) => setReportEdits((current) => ({ ...current, [report.id]: { ...current[report.id], public_update: event.target.value } }))} placeholder="Текст виден только по коду обращения" /></label>
-                <label className="is-wide"><span>Внутренняя заметка</span><textarea rows={2} value={String(edit.internal_note ?? report.internal_note ?? "")} onChange={(event) => setReportEdits((current) => ({ ...current, [report.id]: { ...current[report.id], internal_note: event.target.value } }))} placeholder="Не показывается жителю" /></label>
+                <EditorField className="engagement-field" label="Обновление для жителя" hint="Ответ доступен по коду обращения. Укажите, что уже сделали и когда ждать следующий ответ.">
+                  <textarea rows={2} value={String(edit.public_update ?? report.public_update ?? "")} onChange={(event) => setReportEdits((current) => ({ ...current, [report.id]: { ...current[report.id], public_update: event.target.value } }))} placeholder="Заявку передали в дорожную службу. Осмотр назначен на 15 июля." />
+                </EditorField>
+                <EditorField className="is-wide" label="Внутренняя заметка" hint="Для команды. Житель эту запись не увидит.">
+                  <textarea rows={2} value={String(edit.internal_note ?? report.internal_note ?? "")} onChange={(event) => setReportEdits((current) => ({ ...current, [report.id]: { ...current[report.id], internal_note: event.target.value } }))} placeholder="Ответ от подрядчика ожидаем до 18 июля." />
+                </EditorField>
               </div>
               <footer><button className="admin-primary-button" type="button" disabled={busyId === report.id} onClick={() => saveReport(report)}>{busyId === report.id ? <SpinnerGap className="spin" size={15} /> : <Check size={15} />}Сохранить статус</button></footer>
             </article>;
@@ -402,7 +407,9 @@ function EngagementWorkspace() {
               <button className="admin-secondary-button engagement-add-option" type="button" onClick={addPollOption} disabled={pollOptions.length >= 20}><Plus size={15} /> Добавить вариант</button>
               {hasDuplicatePollOptions && <small className="engagement-poll-duplicate-note" role="alert">Варианты должны отличаться друг от друга.</small>}
             </div>
-            <label><span>Статус при создании</span><select value={pollStatus} onChange={(event) => setPollStatus(event.target.value)}><option value="draft">Черновик</option><option value="open">Открыть сразу</option></select></label>
+            <EditorField className="engagement-field" label="Статус при создании" hint="Черновик видит только команда. «Открыть сразу» запустит голосование для жителей.">
+              <select value={pollStatus} onChange={(event) => setPollStatus(event.target.value)}><option value="draft">Черновик</option><option value="open">Открыть сразу</option></select>
+            </EditorField>
             <button className="admin-primary-button" type="submit" disabled={busyId !== null || readyPollOptions.length < 2 || hasDuplicatePollOptions}>{busyId === 0 ? <SpinnerGap className="spin" size={15} /> : <Plus size={15} />}Создать голосование</button>
           </form>
           <div className="engagement-list engagement-poll-list">

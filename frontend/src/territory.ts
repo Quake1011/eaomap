@@ -13,11 +13,10 @@ export type Field = {
 };
 export type Passport = {
   condition?: string;
-  inspected?: string;
-  inspectionNote?: string;
+  completedOn?: string;
+  inspections?: { date: string; description: string }[];
   program?: string;
   initiative?: string;
-  contribution?: string;
   outcome?: string;
   funding?: string;
   spent?: string;

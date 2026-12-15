@@ -1,3 +1,4 @@
+import { EditorField, todayInRegion } from "./EditorField";
 import { lazy, Suspense, useState } from "react";
 import type { MapPhoto } from "./api";
 import type { Passport, Field, Version } from "./territory";
@@ -12,7 +13,7 @@ export function FieldBuilder({ fields, change }: { fields: Field[]; change: (fie
   return (
     <section className="pass-builder">
       <strong>Характеристики объектов · {fields.length}</strong>
-      <p>Поля появятся в паспорте каждого объекта этой категории. Жители увидят заполненные значения.</p>
+      <p>Поля появятся у всех объектов категории. Жители увидят только заполненные значения. Обязательное поле придётся заполнить при следующем сохранении объекта.</p>
       {fields.map((f, i) => (
         <div className="pass-entry" key={f.id}>
           <label>
@@ -92,16 +93,18 @@ export default function PassportEditor({ value: p, change, fields, photos, lat, 
   const [showMap, setShowMap] = useState(false);
   const [loading, setLoading] = useState(false);
   const update = (patch: Partial<Passport>) => change({ ...p, ...patch });
+  const inspections = p.inspections || [];
+  const today = todayInRegion();
   const events = p.events || [],
     docs = p.documents || [];
   const validPhotos = photos.filter((f) => f.src && f.type !== "video" && !f.src.startsWith("/api/demo-photo/"));
   const textField = (
-    key: "program" | "initiative" | "contribution" | "outcome" | "funding" | "spent" | "inspectionNote",
+    key: "program" | "initiative" | "outcome" | "funding" | "spent",
     label: string,
+    hint: string,
     wide = false,
   ) => (
-    <label className={"admin-field" + (wide ? " admin-field-wide" : "")}>
-      <span>{label}</span>
+    <EditorField label={label} hint={hint} wide={wide}>
       {wide ? (
         <textarea
           rows={2}
@@ -112,7 +115,7 @@ export default function PassportEditor({ value: p, change, fields, photos, lat, 
       ) : (
         <input maxLength={600} value={p[key] || ""} onChange={(e) => update({ [key]: e.target.value })} />
       )}
-    </label>
+    </EditorField>
   );
   return (
     <>
@@ -125,26 +128,19 @@ export default function PassportEditor({ value: p, change, fields, photos, lat, 
           <small>Публичные данные</small>
         </div>
         <div className="admin-form-grid">
-          {textField("outcome", "Что изменилось для жителей", true)}
-          {textField("program", "Программа или нацпроект")}
-          {textField("initiative", "Инициатор")}
-          {textField("contribution", "Как участвовала команда «Единой России»", true)}
-          {textField("funding", "Источники финансирования")}
-          {textField("spent", "Фактические расходы, ₽")}
-          <label className="admin-field">
-            <span>Состояние объекта</span>
+          {textField("outcome", "Что изменилось для жителей", "Опишите пользу для людей. Например, «Теперь к школе можно пройти по освещённой дорожке».", true)}
+          {textField("program", "Программа или нацпроект", "Официальное название программы, в рамках которой идут работы.")}
+          {textField("initiative", "Инициатор", "Кто предложил проект. Например, родители учеников.")}
+          {textField("funding", "Источники финансирования", "Откуда поступили средства. Например, из областного и местного бюджетов.")}
+          {textField("spent", "Фактические расходы, ₽", "Сколько уже оплачено по документам. Укажите сумму в рублях.")}
+          <EditorField wide label="Состояние объекта" hint="Оцените состояние на момент осмотра. Даже завершённый объект может требовать ремонта.">
             <select value={p.condition || ""} onChange={(e) => update({ condition: e.target.value })}>
               <option value="">Не оценивалось</option>
               {["Отличное", "Хорошее", "Удовлетворительное", "Требует ремонта", "Аварийное"].map((v) => (
                 <option key={v}>{v}</option>
               ))}
             </select>
-          </label>
-          <label className="admin-field">
-            <span>Дата осмотра</span>
-            <input type="date" value={p.inspected || ""} onChange={(e) => update({ inspected: e.target.value })} />
-          </label>
-          {textField("inspectionNote", "Что обнаружили при осмотре", true)}
+          </EditorField>
           {!!fields.length && <h3 className="admin-field-wide">Характеристики категории</h3>}
           {fields.map((f) => {
             const val = p.values?.[f.id] || "";
@@ -176,11 +172,42 @@ export default function PassportEditor({ value: p, change, fields, photos, lat, 
             );
           })}
         </div>
+        <h3>Проверки объекта</h3>
+        <p>Для каждой проверки укажите дату и описание. Последняя проверка появится первой в конце карточки. Публикуйте только открытые сведения.</p>
+        {inspections.map((visit, index) => {
+          const edit = (patch: Partial<typeof visit>) =>
+            update({ inspections: inspections.map((v, i) => i === index ? { ...v, ...patch } : v) });
+          return (
+            <div className="pass-entry" key={index} role="group" aria-label={"Проверка " + (index + 1)}>
+              <EditorField label="Дата осмотра" hint={visit.date > today
+                ? "Проверьте дату. Будущий осмотр не появится в публичной карточке."
+                : "Когда проверили объект на месте."}>
+                <input type="date" value={visit.date} onChange={e => edit({date: e.target.value})} />
+              </EditorField>
+              <EditorField label="Описание проверки" hint="Кто был на осмотре, что обнаружили и что сделали.">
+                <textarea rows={3} maxLength={1200} value={visit.description}
+                  placeholder="Например, жители и подрядчик проверили освещение в парке. Два неработающих фонаря заменили."
+                  onChange={e => edit({description: e.target.value})} />
+              </EditorField>
+              <div className="pass-tools">
+                <button type="button" onClick={() => update({inspections: inspections.filter((_, i) => i !== index)})}>
+                  Убрать проверку
+                </button>
+              </div>
+            </div>
+          );
+        })}
+        <div className="pass-tools">
+          <button type="button" disabled={inspections.length >= 60}
+            onClick={() => update({inspections: [...inspections, {date: "", description: ""}]})}>
+            + Добавить проверку
+          </button>
+        </div>
+        {inspections.length >= 60 && <p>Достигнут предел в 60 проверок на объект.</p>}
         <h3>Документы и публикации</h3>
         {docs.map((d, i) => (
           <div className="pass-entry" key={i}>
-            <label className="admin-field">
-              <span>Название документа</span>
+            <EditorField label="Название документа" hint="Какую ссылку увидят жители. Например, «Акт приёмки от 18 августа».">
               <input
                 required
                 maxLength={120}
@@ -189,9 +216,8 @@ export default function PassportEditor({ value: p, change, fields, photos, lat, 
                   update({ documents: docs.map((v, j) => (j === i ? { ...d, title: e.target.value } : v)) })
                 }
               />
-            </label>
-            <label className="admin-field">
-              <span>Ссылка HTTPS</span>
+            </EditorField>
+            <EditorField label="Ссылка HTTPS" hint="Проверьте, что документ открывается без авторизации.">
               <input
                 required
                 type="url"
@@ -202,7 +228,7 @@ export default function PassportEditor({ value: p, change, fields, photos, lat, 
                   update({ documents: docs.map((v, j) => (j === i ? { ...d, url: e.target.value } : v)) })
                 }
               />
-            </label>
+            </EditorField>
             <div className="pass-tools">
               <button type="button" onClick={() => update({ documents: docs.filter((_, j) => i !== j) })}>
                 Убрать ссылку
@@ -255,25 +281,21 @@ export default function PassportEditor({ value: p, change, fields, photos, lat, 
             update({ events: events.map((v, j) => (i === j ? { ...ev, ...patch } : v)) });
           return (
             <div key={i} className="pass-entry admin-form-grid">
-              <label className="admin-field">
-                <span>Дата события *</span>
+              <EditorField label="Дата события *" hint="Дата самого события. По ней строится история проекта.">
                 <input required type="date" value={ev.date} onChange={(e) => set({ date: e.target.value })} />
-              </label>
-              <label className="admin-field">
-                <span>Событие *</span>
+              </EditorField>
+              <EditorField label="Событие *" hint="Короткий заголовок. Например, «Открыли спортивный зал».">
                 <input required maxLength={150} value={ev.title} onChange={(e) => set({ title: e.target.value })} />
-              </label>
-              <label className="admin-field admin-field-wide">
-                <span>Подробности</span>
+              </EditorField>
+              <EditorField label="Подробности" hint="Что произошло в этот день и какой этап завершили." wide>
                 <textarea
                   rows={2}
                   maxLength={1200}
                   value={ev.body}
                   onChange={(e) => set({ body: e.target.value })}
                 />
-              </label>
-              <label className="admin-field">
-                <span>Источник HTTPS</span>
+              </EditorField>
+              <EditorField label="Источник HTTPS" hint="Ссылка на публикацию или документ, подтверждающий событие.">
                 <input
                   type="url"
                   pattern="https://.+"
@@ -281,9 +303,8 @@ export default function PassportEditor({ value: p, change, fields, photos, lat, 
                   value={ev.url}
                   onChange={(e) => set({ url: e.target.value })}
                 />
-              </label>
-              <label className="admin-field">
-                <span>Фото из раздела «Медиа»</span>
+              </EditorField>
+              <EditorField label="Фото из раздела «Медиа»" hint="Сначала загрузите снимок в разделе «Фото и видео».">
                 <select value={ev.photo} onChange={(e) => set({ photo: e.target.value })}>
                   <option value="">Без фото</option>
                   {ev.photo && !validPhotos.some((f) => f.src === ev.photo) && (
@@ -295,7 +316,7 @@ export default function PassportEditor({ value: p, change, fields, photos, lat, 
                     </option>
                   ))}
                 </select>
-              </label>
+              </EditorField>
               <div className="pass-tools">
                 <button type="button" onClick={() => update({ events: events.filter((_, j) => i !== j) })}>
                   Убрать событие

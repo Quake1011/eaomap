@@ -3,10 +3,7 @@ import { hasUsableMapPosition, type MapObject, type MapPhoto } from "./api";
 import { measures } from "./territory";
 import "./passport.css";
 
-const dateLabel = (day: string) =>
-  Number.isNaN(Date.parse(day + "T12:00:00"))
-    ? day
-    : new Date(day + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+import { dateLabel } from "./InspectionNews";
 
 export default function ProjectPassport({
   item,
@@ -20,15 +17,16 @@ export default function ProjectPassport({
   const p = item.passport || {};
   const facts = [
     ["Состояние", p.condition],
-    ["Последний осмотр", p.inspected && dateLabel(p.inspected)],
-    ["По итогам осмотра", p.inspectionNote],
+    ["Подрядчик", item.contractor],
+    ["Начало работ", item.start_date && dateLabel(item.start_date)],
+    ["Плановый срок завершения", item.deadline && !p.completedOn && dateLabel(item.deadline)],
+    ["Окончание работ", p.completedOn && dateLabel(p.completedOn)],
     ...(p.attributes || []).map((a) => [
       a.label,
       (a.kind === "date" ? dateLabel(a.value) : a.value) + (a.unit ? " " + a.unit : ""),
     ]),
     ["Программа", p.program],
     ["Инициатор", p.initiative],
-    ["Участие команды «Единой России»", p.contribution],
     ["Финансирование", p.funding],
     ["Фактические расходы", p.spent && p.spent + " ₽"],
   ].filter((pair) => pair[1]);

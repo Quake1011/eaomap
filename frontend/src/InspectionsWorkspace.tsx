@@ -1,3 +1,4 @@
+import { EditorField } from "./EditorField";
 import { BrandLoader } from "./BrandLoader";
 import { adminFetch } from "./adminClient";
 import { useCallback, useEffect, useState } from "react";
@@ -226,21 +227,27 @@ function InspectionsWorkspace({ role }: { role: Role }) {
         {volunteers.length === 0 ? <p className="inspection-guidance">Сначала создайте учётную запись с ролью «Волонтёр» в разделе «Доступы команды».</p> : null}
         {objects.length === 0 ? <p className="inspection-guidance">Пока нет объектов с подтверждённым источником и точной координатой. Такие объекты появятся здесь после проверки данных.</p> : null}
         <form className="inspection-create-form" onSubmit={(event) => void createInspection(event)}>
-          <label className="admin-field inspection-field-object">Объект
+          <EditorField className="admin-field inspection-field-object" label="Объект" hint="Выберите объект карты, который нужно осмотреть.">
             <select required value={objectId} onChange={(event) => setObjectId(event.target.value)} disabled={!objects.length}>
               <option value="">Выберите объект</option>
               {objects.map((item) => <option key={item.db_id} value={item.db_id}>{item.name} · {item.locality || item.district}</option>)}
             </select>
-          </label>
-          <label className="admin-field">Волонтёр
+          </EditorField>
+          <EditorField className="admin-field" label="Волонтёр" hint="Волонтёр получит задание и отправит отчёт.">
             <select required value={volunteerId} onChange={(event) => setVolunteerId(event.target.value)} disabled={!volunteers.length}>
-              <option value="">Выберите ответственного</option>
+              <option value="">Выберите волонтёра</option>
               {volunteers.map((item) => <option key={item.id} value={item.id}>{item.username}</option>)}
             </select>
-          </label>
-          <label className="admin-field">Срок выполнения<input required type="date" min={new Date().toISOString().slice(0, 10)} value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></label>
-          <label className="admin-field inspection-field-title">Название проверки<input required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Например, доступность входа после ремонта" /></label>
-          <label className="admin-field inspection-field-instructions">Что проверить<textarea maxLength={1600} rows={3} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Критерии, ориентиры и важные детали для выезда" /></label>
+          </EditorField>
+          <EditorField className="admin-field" label="Срок выполнения" hint="До какого дня нужно прислать отчёт.">
+            <input required type="date" min={new Date().toISOString().slice(0, 10)} value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+          </EditorField>
+          <EditorField className="admin-field inspection-field-title" label="Название проверки" hint="Коротко назовите цель выезда. Например, «Доступность входа».">
+            <input required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} />
+          </EditorField>
+          <EditorField className="admin-field inspection-field-instructions" label="Что проверить" hint="Перечислите конкретные действия. Например, проверить пандус и сфотографировать вход со стороны улицы.">
+            <textarea maxLength={1600} rows={3} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Критерии, ориентиры и важные детали для выезда" />
+          </EditorField>
           <button className="admin-primary-button" type="submit" disabled={busyId === 0 || !objects.length || !volunteers.length || !title.trim() || !objectId || !volunteerId}>
             {busyId === 0 ? <SpinnerGap className="spin" size={16} /> : <Flag size={16} />} Назначить проверку
           </button>

@@ -1,0 +1,65 @@
+.admin-editor-form .admin-form-grid {
+  align-items: start;
+  row-gap: 18px;
+}
+.admin-editor-form .admin-field,
+.admin-editor-form .admin-photo-slot label {
+  min-width: 0;
+  align-content: start;
+}
+.admin-shell .editor-hint,
+.admin-shell .editor-group p {
+  display: block;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.admin-shell .editor-group {
+  padding: 0;
+  margin: 0 0 20px;
+  border: 0;
+  min-inline-size: 0;
+}
+.admin-shell .editor-group legend {
+  padding: 0;
+  margin: 0 0 12px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+}
+.admin-shell .editor-group p { margin: -6px 0 16px; }
+.admin-shell .editor-group + .editor-group legend {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.admin-shell .inspection-create-form { align-items: start; }
+.admin-shell .inspection-create-form label { align-content: start; }
+.admin-shell :is(.engagement-create-poll, .engagement-edit-grid) label {
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  align-content: start;
+}
+.admin-shell :is(.engagement-create-poll, .engagement-edit-grid) :is(input:not([type=checkbox]), select, textarea) {
+  font-size: 14px;
+  line-height: 1.45;
+  min-height: 42px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+@media (max-width: 640px) {
+  .admin-shell :is(.engagement-create-poll, .engagement-edit-grid) :is(input:not([type=checkbox]), select, textarea) {
+    font-size: 16px;
+  }
+  .admin-editor-form .admin-form-grid { row-gap: 15px; }
+  .admin-shell .editor-group legend { font-size: 15px; }
+}

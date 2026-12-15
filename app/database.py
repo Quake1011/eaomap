@@ -1317,6 +1317,7 @@ def get_object(object_id: int, with_frontend_id: bool = False, history: bool = F
             if not saved:
                 return None
             item = json.loads(saved[0])
+            passport.upgrade_passport(item.setdefault("passport", {}))
         else:
             item = passport.read(connection, _row_to_object(row, with_frontend_id=with_frontend_id), with_frontend_id)
         if history and not with_frontend_id:

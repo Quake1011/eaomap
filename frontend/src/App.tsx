@@ -1,3 +1,4 @@
+import { InspectionNews } from "./InspectionNews";
 import {BookmarkButton, SavedProjects, useBookmarks} from "./ProjectTools";
 import { CategorySymbols, makeSymbolLookup } from "./categoryDesign";
 import MediaViewer from "./MediaViewer";
@@ -460,11 +461,16 @@ function App() {
   const visibleObjects = filteredObjects.slice(0, visibleObjectLimit);
   const mappedObjectCount = new Set(filteredObjects.filter(hasUsableMapPosition).map((item) => item.db_id)).size;
   const unplacedCount = filteredObjects.length - mappedObjectCount;
-  const photos = detail?.photos?.filter((photo) => Boolean(photo.src) && !photo.src?.startsWith("/api/demo-photo/")) || [];
+  const photos = useMemo(() => {
+    const media = detail?.photos?.filter(photo => photo.src && !photo.src.startsWith("/api/demo-photo/")) || [];
+    const result = media.findIndex(photo => photo.type !== "video" && getPhotoStage(photo.stage)?.tone === "after");
+    if (result > 0) media.unshift(...media.splice(result, 1));
+    return media;
+  }, [detail?.photos]);
   const beforePhoto = photos.find((photo) => photo.type !== "video" && getPhotoStage(photo.stage)?.tone === "before");
   const afterPhoto = photos.find((photo) => photo.type !== "video" && getPhotoStage(photo.stage)?.tone === "after");
   const currentPhotoStage = getPhotoStage(photos[galleryIndex]?.stage);
-  const currentPhotoTitle = photos[galleryIndex]?.caption || detail?.locality || selected?.locality || selected?.name || "Материал объекта";
+  const currentPhotoTitle = photos[galleryIndex]?.caption || "";
   const closeParticipation = useCallback(() => setParticipationTab(null), []);
   const closeGallery = useCallback(() => setGalleryOpen(false), []);
   const noteTileError = useCallback(() => setBasemapHasErrors(true), []);
@@ -1026,32 +1032,21 @@ function App() {
           </div>
           {detailLoading && <BrandLoader label="Загружаем карточку"/>}
           {detailError && <p className="inline-error">{detailError}</p>}
-          {!detailLoading && !detailError && detail && <ObjectDiscussion key={detail.db_id} project={detail} />}
-          <div className="detail-metrics">
-            <div><span>Готовность</span><strong>{formatProgress(detail?.progress ?? selected.progress)}</strong></div>
-            <div><span>Год</span><strong>{detail?.year || selected.year || "—"}</strong></div>
-          </div>
-          <div className="detail-progress"><span style={{ width: progressWidth(detail?.progress ?? selected.progress) }} /></div>
-          <div className="detail-field"><span>Этап</span><strong>{detail?.stage || selected.stage || "Информация уточняется"}</strong></div>
-          {(detail?.verification_status || selected.verification_status) !== "demo" && (detail?.description || selected.description_preview) && (
-            <p className="detail-description">{detail?.description || selected.description_preview}</p>
-          )}
-          {detail&&detail.db_id===selected.db_id&&<Suspense fallback={<BrandLoader label="Загружаем паспорт"/>}>
-            <ProjectPassport item={detail} photos={photos} open={index=>{setGalleryIndex(index);setGalleryOpen(true)}}/>
-          </Suspense>}
           {photos.length > 0 && (
             <section className="photo-gallery" aria-label="Фото и видео объекта">
               <button className="photo-gallery-cover" type="button" onClick={() => setGalleryOpen(true)} aria-label={`Открыть ${photos[galleryIndex]?.type === "video" ? "видео" : "фото"}${currentPhotoStage ? `: ${currentPhotoStage.label.toLocaleLowerCase("ru")}` : " на весь экран"}`}>
                 {photos[galleryIndex]?.type === "video"
                   ? <video src={photos[galleryIndex]?.src} muted playsInline preload="metadata" poster={photos[galleryIndex]?.poster || undefined} aria-label={photos[galleryIndex]?.alt || `Видеоматериал объекта${currentPhotoStage ? `, ${currentPhotoStage.label.toLocaleLowerCase("ru")}` : ""}`} />
-                  : <img src={photos[galleryIndex]?.src} alt={photos[galleryIndex]?.alt || `${currentPhotoTitle}${currentPhotoStage ? `, ${currentPhotoStage.label.toLocaleLowerCase("ru")}` : ""}`} loading="lazy" />}
+                  : <img src={photos[galleryIndex]?.src} alt={photos[galleryIndex]?.alt || `${currentPhotoTitle || selected.name}${currentPhotoStage ? `, ${currentPhotoStage.label.toLocaleLowerCase("ru")}` : ""}`} loading="eager" fetchPriority="high" />}
                 {currentPhotoStage && <span className={`photo-stage-label is-${currentPhotoStage.tone}`}>{currentPhotoStage.label}</span>}
-                <span>{galleryIndex + 1} / {photos.length}</span>
+                {photos.length > 1 && <span>{galleryIndex + 1} / {photos.length}</span>}
               </button>
-              <div className="photo-gallery-meta">
-                <strong>{currentPhotoTitle}</strong>
-                <small>{photos[galleryIndex]?.updated_at ? `Обновлено: ${photos[galleryIndex].updated_at}` : "Дата не указана"}</small>
-              </div>
+              {(currentPhotoTitle || photos[galleryIndex]?.updated_at) && (
+                <div className="photo-gallery-meta" aria-live="polite">
+                  {currentPhotoTitle && <strong>{currentPhotoTitle}</strong>}
+                  {photos[galleryIndex]?.updated_at && <small>{photos[galleryIndex].updated_at}</small>}
+                </div>
+              )}
               {photos.length > 1 && (
                 <div className="photo-thumbnails" role="group" aria-label="Выбрать фото или видео">
                   {photos.map((photo, index) => {
@@ -1067,7 +1062,7 @@ function App() {
                         aria-pressed={galleryIndex === index}
                       >
                         {photo.type === "video" ? <span className="video-thumb" aria-hidden="true">▶</span> : <img src={photo.src} alt="" loading="lazy" />}
-                        {stage && <span className={`photo-thumb-stage is-${stage.tone}`}>{stage.label}</span>}
+                        {stage && <span className={`photo-thumb-stage is-${stage.tone}`}>{stage.tone === "after" ? "После" : stage.tone === "before" ? "До" : "В ходе"}</span>}
                       </button>
                     );
                   })}
@@ -1075,6 +1070,19 @@ function App() {
               )}
             </section>
           )}
+          {!detailLoading && !detailError && detail && <ObjectDiscussion key={detail.db_id} project={detail} />}
+          <div className="detail-metrics">
+            <div><span>Готовность</span><strong>{formatProgress(detail?.progress ?? selected.progress)}</strong></div>
+            <div><span>Год</span><strong>{detail?.year || selected.year || "—"}</strong></div>
+          </div>
+          <div className="detail-progress"><span style={{ width: progressWidth(detail?.progress ?? selected.progress) }} /></div>
+          <div className="detail-field"><span>Этап</span><strong>{detail?.stage || selected.stage || "Информация уточняется"}</strong></div>
+          {(detail?.verification_status || selected.verification_status) !== "demo" && (detail?.description || selected.description_preview) && (
+            <p className="detail-description">{detail?.description || selected.description_preview}</p>
+          )}
+          {detail&&detail.db_id===selected.db_id&&<Suspense fallback={<BrandLoader label="Загружаем паспорт"/>}>
+            <ProjectPassport item={detail} photos={photos} open={index=>{setGalleryIndex(index);setGalleryOpen(true)}}/>
+          </Suspense>}
           {beforePhoto && afterPhoto && <PhotoComparison key={`${selected.db_id}-${beforePhoto.src}-${afterPhoto.src}`} before={beforePhoto} after={afterPhoto} />}
           {!detailLoading&&!detailError&&detail&&<button type="button" className="print-trigger" onClick={()=>setPrinting(true)}>Печать и QR-код</button>}
           <button className="report-object-button" type="button" onClick={() => setParticipationTab("report")}><ChatCircleDots size={15} /> Сообщить о проблеме</button>
@@ -1083,7 +1091,9 @@ function App() {
             {detail.source_name && <span>{detail.source_name}{detail.source_date ? ` · ${detail.source_date}` : ""}</span>}
             {detail.source_url && <a href={detail.source_url} target="_blank" rel="noreferrer">Открыть источник <ArrowSquareOut size={13} /></a>}
           </div>}
-
+          {!!detail?.passport?.inspections?.length && (
+            <InspectionNews key={detail.db_id} visits={detail.passport.inspections} />
+          )}
         </aside>
       )}
 

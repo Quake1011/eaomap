@@ -1,3 +1,4 @@
+import { EditorField, TeamAndSchedule } from "./EditorField";
 import PassportEditor from "./PassportEditor";
 import type {Passport,Version} from "./territory";
 import { CategoryWorkspace, type CategoryUsage } from "./CategoryWorkspace";
@@ -1250,49 +1251,92 @@ function Workspace() {
       {!editor ? (!editorError && <BrandLoader label="Загружаем карточку"/>) : (
         <form className="admin-editor-form" onSubmit={saveObject}>
           <div className="editor-steps" role="navigation" aria-label="Разделы карточки">
-            {["Основное","Адрес","Сроки","Источник","Медиа","Паспорт","Границы","История",...(editor.versions?.length?["Версии"]:[])].map((label,i) => <button key={label} type="button" onClick={() => {
+            {["Основное","Адрес","Сроки и команда","Источник","Медиа","Паспорт и проверки","Границы","История",...(editor.versions?.length?["Версии"]:[])].map((label,i) => <button key={label} type="button" onClick={() => {
               const section = document.getElementById("editor-section-"+i);
               section?.focus({preventScroll:true}); section?.scrollIntoView({block:"start"});
             }}>{i+1}. {label}</button>)}
           </div>
           <section tabIndex={-1} id="editor-section-0" className="admin-card admin-editor-section"><div className="admin-section-heading"><div><span>01</span><h2>Основное</h2></div><small>Название, категория, статус</small></div>
             <div className="admin-form-grid">
-              <label className="admin-field admin-field-wide"><span>Название объекта <b>*</b></span><input value={String(editor.name || "")} onChange={(event) => updateEditor("name", event.target.value)} required /></label>
-              <label className="admin-field"><span>Категория <b>*</b></span><select value={String(editor.category || "")} onChange={(event) => updateEditor("category", event.target.value)} required>{(meta?.categories || []).map((value) => <option key={value}>{value}</option>)}</select></label>
-              <label className="admin-field"><span>Статус <b>*</b></span><select value={String(editor.status || "")} onChange={(event) => updateEditor("status", event.target.value)} required>{(meta?.statuses || []).map((value) => <option key={value}>{value}</option>)}</select></label>
-              <label className="admin-field"><span>Текущий этап <b>*</b></span><input value={String(editor.stage || "")} onChange={(event) => updateEditor("stage", event.target.value)} required /></label>
-              <label className="admin-field"><span>Готовность, %</span><input type="number" min="0" max="100" value={String(editor.progress ?? 0)} onChange={(event) => updateEditor("progress", event.target.value)} /></label>
-              <label className="admin-field"><span>Год <b>*</b></span><input inputMode="numeric" value={String(editor.year || "")} onChange={(event) => updateEditor("year", event.target.value)} required /></label>
-              <label className="admin-field"><span>Бюджет</span><input value={String(editor.budget || "")} onChange={(event) => updateEditor("budget", event.target.value)} /></label>
-              <label className="admin-field admin-field-wide"><span>Описание</span><textarea rows={4} value={String(editor.description || "")} onChange={(event) => updateEditor("description", event.target.value)} /></label>
+              <EditorField label={<>Название объекта <b>*</b></>} hint="Укажите вид работ и место. Например, «Ремонт школы № 5 в Биробиджане»." wide>
+                <input value={String(editor.name || "")} onChange={(event) => updateEditor("name", event.target.value)} required />
+              </EditorField>
+              <EditorField label={<>Категория <b>*</b></>} hint="Определяет значок, цвет на карте и дополнительные поля в паспорте.">
+                <select value={String(editor.category || "")} onChange={(event) => updateEditor("category", event.target.value)} required>{(meta?.categories || []).map((value) => <option key={value}>{value}</option>)}</select>
+              </EditorField>
+              <EditorField label={<>Статус <b>*</b></>} hint="Общее состояние работ. По нему жители фильтруют проекты на карте.">
+                <select value={String(editor.status || "")} onChange={(event) => updateEditor("status", event.target.value)} required>{(meta?.statuses || []).map((value) => <option key={value}>{value}</option>)}</select>
+              </EditorField>
+              <EditorField label={<>Текущий этап <b>*</b></>} hint="Что делают сейчас или уже закончили. Например, «Установили окна».">
+                <input value={String(editor.stage || "")} onChange={(event) => updateEditor("stage", event.target.value)} required />
+              </EditorField>
+              <EditorField label="Готовность, %" hint="Укажите долю выполненных работ от 0 до 100.">
+                <input type="number" min="0" max="100" value={String(editor.progress ?? 0)} onChange={(event) => updateEditor("progress", event.target.value)} />
+              </EditorField>
+              <EditorField label={<>Год <b>*</b></>} hint="Год реализации из реестра. По нему объект попадёт в фильтр карты.">
+                <input inputMode="numeric" value={String(editor.year || "")} onChange={(event) => updateEditor("year", event.target.value)} required />
+              </EditorField>
+              <EditorField label="Бюджет" hint="Плановая сумма с единицей измерения, например 2,5 млн ₽. Фактические расходы укажите в паспорте.">
+                <input value={String(editor.budget || "")} onChange={(event) => updateEditor("budget", event.target.value)} />
+              </EditorField>
+              <EditorField label="Описание" hint="Что сделали и где. Результат для жителей можно описать отдельно в паспорте." wide>
+                <textarea rows={4} value={String(editor.description || "")} onChange={(event) => updateEditor("description", event.target.value)} />
+              </EditorField>
             </div>
           </section>
           <section tabIndex={-1} id="editor-section-1" className="admin-card admin-editor-section"><div className="admin-section-heading"><div><span>02</span><h2>Расположение</h2></div><small>Уточните район и координаты на карте</small></div>
             <div className="admin-form-grid">
-              <label className="admin-field"><span>Район <b>*</b></span><select value={String(editor.district || "")} onChange={(event) => updateEditor("district", event.target.value)} required>{(meta?.districts || []).map((value) => <option key={value}>{value}</option>)}</select></label>
-              <label className="admin-field"><span>Населённый пункт <b>*</b></span><input value={String(editor.locality || "")} onChange={(event) => updateEditor("locality", event.target.value)} required /></label>
-              <label className="admin-field admin-field-wide"><span>Адрес или ориентир</span><div className="admin-location-row"><input value={String(editor.approximate_address || "")} onChange={(event) => updateEditor("approximate_address", event.target.value)} placeholder="Улица, учреждение или ближайший ориентир" /><button className="admin-secondary-button" type="button" onClick={() => searchLocation(false)} disabled={locationBusy}><MagnifyingGlass size={15} /> Найти</button><button className="admin-secondary-button" type="button" onClick={() => searchLocation(true)} disabled={locationBusy}><MapPin size={15} /> Примерно</button></div></label>
-              <label className="admin-field"><span>Широта</span><input inputMode="decimal" value={String(editor.latitude ?? "")} onChange={(event) => { updateEditor("latitude", event.target.value); updateEditor("coordinate_method", "unknown"); }} /></label>
-              <label className="admin-field"><span>Долгота</span><input inputMode="decimal" value={String(editor.longitude ?? "")} onChange={(event) => { updateEditor("longitude", event.target.value); updateEditor("coordinate_method", "unknown"); }} /></label>
-              <label className="admin-field admin-field-wide"><span>Точность и основание привязки</span><select value={String(editor.coordinate_method || "unknown")} onChange={(event) => updateEditor("coordinate_method", event.target.value)}><option value="unknown">Не проверена</option><option value="address_geocode">Выбрана по адресу на карте</option><option value="official_registry">Указана в официальном реестре</option><option value="manual_checked">Проверена вручную</option><option value="approximate">Приблизительная</option>{editor.verification_status === "demo" && <option value="demo">Демонстрационная</option>}</select></label>
-              <p className="admin-field-note admin-field-wide">Приблизительная и непроверенная точки видны в карточке, но не входят в показатели реестра. Изменение координат сбрасывает отметку точности.</p>
+              <EditorField label={<>Район <b>*</b></>} hint="Выберите район или городской округ, где расположен объект.">
+                <select value={String(editor.district || "")} onChange={(event) => updateEditor("district", event.target.value)} required>{(meta?.districts || []).map((value) => <option key={value}>{value}</option>)}</select>
+              </EditorField>
+              <EditorField label={<>Населённый пункт <b>*</b></>} hint="Город, посёлок или село. Например, «с. Ленинское».">
+                <input value={String(editor.locality || "")} onChange={(event) => updateEditor("locality", event.target.value)} required />
+              </EditorField>
+              <div className="admin-field admin-field-wide"><label htmlFor="object-address">Адрес или ориентир</label><div className="admin-location-row"><input id="object-address" aria-describedby="address-hint" value={String(editor.approximate_address || "")} onChange={(event) => updateEditor("approximate_address", event.target.value)} placeholder="Улица, учреждение или ближайший ориентир" /><button className="admin-secondary-button" type="button" onClick={() => searchLocation(false)} disabled={locationBusy}><MagnifyingGlass size={15} /> Найти</button><button className="admin-secondary-button" type="button" onClick={() => searchLocation(true)} disabled={locationBusy}><MapPin size={15} /> Примерно</button></div>
+                <small className="editor-hint" id="address-hint">«Найти» покажет варианты по адресу. «Примерно» поставит ориентировочную метку, если точный адрес неизвестен.</small>
+              </div>
+              <EditorField label="Широта" hint="Первая координата в паре «широта, долгота». Например, 48.79.">
+                <input inputMode="decimal" value={String(editor.latitude ?? "")} onChange={(event) => { updateEditor("latitude", event.target.value); updateEditor("coordinate_method", "unknown"); }} />
+              </EditorField>
+              <EditorField label="Долгота" hint="Вторая координата в той же паре. Например, 132.92.">
+                <input inputMode="decimal" value={String(editor.longitude ?? "")} onChange={(event) => { updateEditor("longitude", event.target.value); updateEditor("coordinate_method", "unknown"); }} />
+              </EditorField>
+              <EditorField label="Точность и основание привязки" hint="Укажите, откуда взяли координаты. После изменения адреса или координат проверьте точку повторно." wide>
+                <select value={String(editor.coordinate_method || "unknown")} onChange={(event) => updateEditor("coordinate_method", event.target.value)}><option value="unknown">Не проверена</option><option value="address_geocode">Выбрана по адресу на карте</option><option value="official_registry">Указана в официальном реестре</option><option value="manual_checked">Проверена вручную</option><option value="approximate">Приблизительная</option>{editor.verification_status === "demo" && <option value="demo">Демонстрационная</option>}</select>
+              </EditorField>
+              <p className="admin-field-note admin-field-wide">Без проверки точка не появится на карте. Приблизительная метка видна на карте, но не засчитывается в число проверенных объектов.</p>
               {locationResults.length > 0 && <div className="admin-location-results admin-field-wide">{locationResults.slice(0, 5).map((result, index) => <button type="button" key={index} onClick={() => selectLocation(result)}><MapPin size={14} /><span><strong>{String(result.name || result.display_name || "Вариант")}</strong><small>{String(result.display_name || "")}</small></span><Check size={15} /></button>)}</div>}
             </div>
           </section>
-          <section tabIndex={-1} id="editor-section-2" className="admin-card admin-editor-section"><div className="admin-section-heading"><div><span>03</span><h2>Сроки и команда</h2></div><small>Ответственные и контрольные даты</small></div>
-            <div className="admin-form-grid">
-              {(["responsible", "customer", "supervisor", "contractor", "start_date", "deadline", "updated_at", "risk"] as const).map((key) => <label className="admin-field" key={key}><span>{{ responsible: "Ответственный", customer: "Заказчик", supervisor: "Куратор", contractor: "Подрядчик", start_date: "Начало", deadline: "Срок завершения", updated_at: "Обновлено", risk: "Риски" }[key]}</span><input value={String(editor[key] || "")} onChange={(event) => updateEditor(key, event.target.value)} /></label>)}
-              <label className="admin-field admin-field-wide"><span>Теги через запятую</span><input value={String(editor.tags_text || "")} onChange={(event) => updateEditor("tags_text", event.target.value)} placeholder="школа, ремонт, доступность" /></label>
+          <section tabIndex={-1} id="editor-section-2" className="admin-card admin-editor-section">
+            <div className="admin-section-heading">
+              <div><span>03</span><h2>Сроки и команда</h2></div>
+              <small>Все поля раздела необязательны</small>
             </div>
+            <TeamAndSchedule editor={editor} update={updateEditor}
+              completedOn={editor.passport?.completedOn || ""}
+              setCompletedOn={completedOn => updateEditor("passport", { ...editor.passport, completedOn })} />
+            <EditorField label="Теги через запятую" hint="Ключевые слова помогут найти объект по теме работ.">
+              <input value={String(editor.tags_text || "")} onChange={(event) => updateEditor("tags_text", event.target.value)} placeholder="школа, ремонт, доступность" />
+            </EditorField>
           </section>
           <section tabIndex={-1} id="editor-section-3" className="admin-card admin-editor-section"><div className="admin-section-heading"><div><span>04</span><h2>Источник и проверка</h2></div><small>Укажите документ, по которому сверена запись</small></div>
             <div className="admin-form-grid">
-              <label className="admin-field admin-field-wide"><span>ID объекта в сводном реестре</span><input value={String(editor.registry_id || "")} onChange={(event) => updateEditor("registry_id", event.target.value)} maxLength={180} placeholder="Номер из официального реестра, если он есть" /><small>Этот номер помогает повторно загружать реестр без создания копий объектов.</small></label>
-              <label className="admin-field"><span>Статус проверки</span><select value={String(editor.verification_status || "unverified")} onChange={(event) => { const next = event.target.value; updateEditor("verification_status", next); if (next === "demo") updateEditor("coordinate_method", "demo"); else if (editor.coordinate_method === "demo") updateEditor("coordinate_method", "unknown"); }}><option value="unverified">Не подтверждён</option><option value="verified">Подтверждён источником</option><option value="demo">Демонстрационная запись</option></select></label>
-              <label className="admin-field"><span>Дата документа / выгрузки</span><input value={String(editor.source_date || "")} onChange={(event) => updateEditor("source_date", event.target.value)} placeholder="Например, 2026-03-15" /></label>
-              <label className="admin-field admin-field-wide"><span>Название источника</span><input value={String(editor.source_name || "")} onChange={(event) => updateEditor("source_name", event.target.value)} placeholder="Сводный реестр Правительства ЕАО, лист 3" /></label>
-              <label className="admin-field admin-field-wide"><span>Ссылка на источник</span><input type="url" value={String(editor.source_url || "")} onChange={(event) => updateEditor("source_url", event.target.value)} placeholder="https://…" /></label>
-              <p className="admin-field-note admin-field-wide">Помечайте запись подтверждённой только после сверки с документом. Для такого статуса обязательны название источника и дата.</p>
+              <EditorField label="ID объекта в сводном реестре" hint="Номер из исходного реестра помогает обновить объект при повторном импорте без дубликата." wide>
+                <input value={String(editor.registry_id || "")} onChange={(event) => updateEditor("registry_id", event.target.value)} maxLength={180} placeholder="Если номер присвоен" />
+              </EditorField>
+              <EditorField label="Статус проверки" hint="Выбирайте «Подтверждён источником» после сверки. Понадобятся название и дата документа.">
+                <select value={String(editor.verification_status || "unverified")} onChange={(event) => { const next = event.target.value; updateEditor("verification_status", next); if (next === "demo") updateEditor("coordinate_method", "demo"); else if (editor.coordinate_method === "demo") updateEditor("coordinate_method", "unknown"); }}><option value="unverified">Не подтверждён</option><option value="verified">Подтверждён источником</option><option value="demo">Демонстрационная запись</option></select>
+              </EditorField>
+              <EditorField label="Дата документа / выгрузки" hint="Когда выпустили документ или выгрузили реестр.">
+                <input value={String(editor.source_date || "")} onChange={(event) => updateEditor("source_date", event.target.value)} placeholder="Например, 2026-03-15" />
+              </EditorField>
+              <EditorField label="Название источника" hint="Укажите документ и раздел, по которым можно проверить данные." wide>
+                <input value={String(editor.source_name || "")} onChange={(event) => updateEditor("source_name", event.target.value)} placeholder="Сводный реестр Правительства ЕАО, лист 3" />
+              </EditorField>
+              <EditorField label="Ссылка на источник" hint="Дайте прямую ссылку на документ, который жители могут открыть без входа." wide>
+                <input type="url" value={String(editor.source_url || "")} onChange={(event) => updateEditor("source_url", event.target.value)} placeholder="https://…" />
+              </EditorField>
             </div>
           </section>
           <section tabIndex={-1} id="editor-section-4" className="admin-card admin-editor-section"><div className="admin-section-heading"><div><span>05</span><h2>Фото и видео</h2></div><small>До четырёх материалов с подписями и этапами работ</small></div>
@@ -1312,11 +1356,21 @@ function Workspace() {
                   <label><span>Загрузить фото или видео · до 15 МБ</span><input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" disabled={mediaBusy !== null} onChange={(event) => { void uploadMedia(index, event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />{mediaBusy === index && <small>Загружаем файл…</small>}</label>
                   <label><span>Или ссылка на материал</span><input value={String(photo.src || "")} onChange={(event) => updatePhoto(index, "src", event.target.value)} placeholder="https://…" /></label>
                   <label><span>Тип материала</span><select value={String(photo.type || "image")} onChange={(event) => updatePhoto(index, "type", event.target.value)}><option value="image">Фотография</option><option value="video">Видео</option></select></label>
-                  <label><span>Обложка видео · необязательно</span><input value={String(photo.poster || "")} onChange={(event) => updatePhoto(index, "poster", event.target.value)} placeholder="https://…" /></label>
-                  <label><span>Подпись</span><input value={String(photo.caption || "")} onChange={(event) => updatePhoto(index, "caption", event.target.value)} /></label>
-                  <label><span>Описание для доступности</span><input value={String(photo.alt || "")} onChange={(event) => updatePhoto(index, "alt", event.target.value)} /></label>
-                  <label><span>Дата обновления</span><input value={String(photo.updated_at || "")} onChange={(event) => updatePhoto(index, "updated_at", event.target.value)} /></label>
-                  <label><span>Этап работ</span><select value={String(photo.stage || "")} onChange={(event) => updatePhoto(index, "stage", event.target.value)}><option value="">Не указан</option><option value="До">До работ</option><option value="Во время">Во время работ</option><option value="После">После работ</option></select></label>
+                  <EditorField label="Обложка видео · необязательно" hint="Ссылка на изображение, которое появится до начала воспроизведения." className="media-field">
+                    <input value={String(photo.poster || "")} onChange={(event) => updatePhoto(index, "poster", event.target.value)} placeholder="https://…" />
+                  </EditorField>
+                  <EditorField label="Подпись" hint="Что и когда сняли. Например, «Кабинет после ремонта, август 2026»." className="media-field">
+                    <input value={String(photo.caption || "")} onChange={(event) => updatePhoto(index, "caption", event.target.value)} />
+                  </EditorField>
+                  <EditorField label="Описание для доступности" hint="Опишите, что видно на снимке. Этот текст прочитает экранный диктор." className="media-field">
+                    <input value={String(photo.alt || "")} onChange={(event) => updatePhoto(index, "alt", event.target.value)} />
+                  </EditorField>
+                  <EditorField label="Дата обновления" hint="Дата съёмки или публикации именно этого материала." className="media-field">
+                    <input value={String(photo.updated_at || "")} onChange={(event) => updatePhoto(index, "updated_at", event.target.value)} />
+                  </EditorField>
+                  <EditorField label="Этап работ" hint="Отметьте снимки «До» и «После», чтобы в карточке появилось сравнение." className="media-field">
+                    <select value={String(photo.stage || "")} onChange={(event) => updatePhoto(index, "stage", event.target.value)}><option value="">Не указан</option><option value="До">До работ</option><option value="Во время">Во время работ</option><option value="После">После работ</option></select>
+                  </EditorField>
                 </article>
               ))}
             </div>

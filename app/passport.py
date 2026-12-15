@@ -1,7 +1,7 @@
 """Public object passports and staff-only snapshots, stored with the object transaction."""
 import json
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 
@@ -64,7 +64,7 @@ def checked_date(value, required=False):
     try:
         return date.fromisoformat(str(value)).isoformat()
     except ValueError:
-        raise ValueError("Укажите корректную дату события или осмотра.") from None
+        raise ValueError("Проверьте дату окончания работ, события или осмотра.") from None
 
 
 def link(value, required=False):
@@ -110,16 +110,50 @@ def schema(connection, category):
     return json.loads(row[0]) if row else []
 
 
+def eao_today():
+    return datetime.now(timezone(timedelta(hours=10))).date().isoformat()
+
+
+def inspection_entries(raw):
+    """Expose the old single visit in the same list, including partially filled records."""
+    if "inspections" in raw:
+        return raw["inspections"]
+    day, note = raw.get("inspected", ""), raw.get("inspectionNote", "")
+    return [{"date": day, "description": note}] if day or note else []
+
+
+def upgrade_passport(raw):
+    raw.pop("contribution", None)
+    raw["inspections"] = inspection_entries(raw)
+    raw.pop("inspected", None)
+    raw.pop("inspectionNote", None)
+    return raw
+
+
 def save(connection, oid, category, data):
-    if "passport" not in data:
-        row = connection.execute("SELECT content FROM object_passports WHERE object_id=?", (oid,)).fetchone()
-        raw = json.loads(row[0]) if row else {}
-    else:
-        raw = data["passport"]
+    row = connection.execute("SELECT content FROM object_passports WHERE object_id=?", (oid,)).fetchone()
+    previous = json.loads(row[0]) if row else {}
+    raw = data.get("passport", previous)
     check(isinstance(raw, dict))
     result = {k: text(raw.get(k, ""), 600) for k in (
-        "program", "initiative", "contribution", "outcome", "funding", "spent", "inspectionNote")}
-    result["inspected"] = checked_date(raw.get("inspected"))
+        "program", "initiative", "outcome", "funding", "spent")}
+    # Retain previously entered participation text privately, outside the editor.
+    if previous.get("contribution"):
+        result["contribution"] = previous["contribution"]
+    result["completedOn"] = checked_date(raw.get("completedOn", previous.get("completedOn")))
+    check(result["completedOn"] <= eao_today(), "Дата окончания работ не может быть в будущем.")
+    old_visits = inspection_entries(previous)
+    visits = inspection_entries(raw) if "inspections" in raw or not old_visits else old_visits
+    result["inspections"] = []
+    for entry in rows(visits, 60):
+        day = checked_date(entry.get("date"))
+        description = text(entry.get("description", ""), 1200)
+        visit = {"date": day, "description": description}
+        check(day <= eao_today() or visit in old_visits, "Дата осмотра не может быть в будущем.")
+        check((day and description) or visit in old_visits,
+              "Для каждой проверки укажите дату осмотра и описание.")
+        result["inspections"].append(visit)
+    result["inspections"].sort(key=lambda visit: visit["date"], reverse=True)
     result["condition"] = raw.get("condition", "")
     check(result["condition"] in ("", "Отличное", "Хорошее", "Удовлетворительное", "Требует ремонта", "Аварийное"))
     result["shapes"] = validate_shapes(raw.get("shapes", []))
@@ -158,7 +192,11 @@ def save(connection, oid, category, data):
 def read(connection, item, public=False):
     row = connection.execute("SELECT content FROM object_passports WHERE object_id=?", (item["db_id"],)).fetchone()
     passport = json.loads(row[0]) if row else {}
+    if passport:
+        upgrade_passport(passport)
     if public and passport:
+        today = eao_today()
+        passport["inspections"] = [v for v in passport["inspections"] if v["date"] <= today]
         current_media = {v.get("src") for v in item.get("photos", [])}
         for event in passport.get("events", []):
             if event.get("photo") not in current_media:

@@ -1,0 +1,90 @@
+.atlas .detail-panel:has(.photo-gallery) .detail-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+}
+.atlas .detail-panel:has(.photo-gallery) .detail-title-wrap :is(h2,p) {
+  flex-basis: 100%;
+  margin: 0;
+}
+.atlas .detail-panel:has(.photo-gallery) .detail-coordinate-note {margin-top: 0;}
+.atlas .detail-panel:has(.photo-gallery) .detail-title-wrap .project-direction {
+  flex: 1 1 150px;
+  min-width: 0;
+  margin: 0;
+}
+.atlas .detail-panel .photo-gallery {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 0 16px;
+  gap: 8px;
+}
+.atlas .detail-panel .photo-gallery-cover {
+  aspect-ratio: 16/9;
+  background: var(--surface-muted);
+  border: 0;
+  border-radius: 10px;
+}
+.atlas .detail-panel .photo-gallery-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 10px;
+}
+.atlas .detail-panel .photo-gallery-meta strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--text);
+}
+.atlas .detail-panel .photo-gallery-meta small { color: var(--text-soft); }
+.atlas .photo-gallery .photo-stage-label {font-size: 12px; padding: 4px 8px;}
+.atlas .photo-gallery .photo-thumbnails button {width: min(23%, 76px); height: 48px; border-radius: 6px;}
+.atlas .photo-gallery .photo-thumbnails button.is-active {border-color: var(--brand);}
+.inspection-news {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 20px;
+  color: var(--text);
+  touch-action: pan-y pinch-zoom;
+}
+.inspection-news header, .inspection-news header div {
+  display: flex;
+  align-items: center;
+}
+.inspection-news header {justify-content: space-between; gap: 4px 8px; flex-wrap: wrap;}
+.inspection-news h3 {margin: 0; font-size: 17px; font-weight: 750;}
+.inspection-news header div {font-size: 13px; font-weight: 650; color: var(--text-soft); font-variant-numeric: tabular-nums;}
+.inspection-news button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--brand);
+  width: 44px;
+  height: 44px;
+}
+.inspection-news button:hover {background: var(--brand-soft);}
+.inspection-news button:focus-visible {outline: 2px solid currentColor; outline-offset: -2px;}
+.inspection-news article {margin: 10px 0 4px; padding-left: 14px; border-left: 3px solid var(--brand);}
+.inspection-news time {display: block; color: var(--brand); font-size: 14px; font-weight: 700;}
+.inspection-news article p {margin: 5px 0 0; white-space: pre-line; overflow-wrap: anywhere;}
+@media (max-width:760px) and (min-height:551px) {
+  .atlas.showing-project:has(.photo-gallery) .map-frame {bottom: 70dvh;}
+  .atlas.showing-project .detail-panel:has(.photo-gallery) {top: 30dvh;}
+  .atlas .detail-panel .detail-topline {padding-block: 4px;}
+  .atlas .detail-panel .project-paging+.detail-title-wrap {padding-top: 4px;}
+  .atlas .detail-panel .detail-title-wrap {padding-bottom: 10px;}
+  .atlas .detail-panel .photo-gallery-cover {max-height: 26dvh;}
+  .atlas .detail-panel .photo-gallery {margin-bottom: 10px; gap: 5px;}
+  .atlas .detail-panel .photo-gallery .photo-thumbnails button {height: 44px;}
+}
+.atlas .detail-panel .photo-gallery .photo-thumb-stage {font-size: 10px; line-height: 1.3;}
+.atlas .detail-panel .object-source-state {background: var(--surface-muted); color: var(--text-soft);}
+.atlas .detail-panel .object-source-state strong {color: var(--text);}

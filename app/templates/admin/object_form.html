@@ -67,8 +67,9 @@
           <input class="field-input" type="text" name="year" value="{{ object_data.year }}" required />
         </label>
         <label class="field field-wide">
-          <span class="field-label">Текущий этап</span>
-          <input class="field-input" type="text" name="stage" value="{{ object_data.stage }}" required />
+          <span class="field-label" id="stage-label">Текущий этап</span>
+          <input aria-labelledby="stage-label" aria-describedby="stage-hint" class="field-input" type="text" name="stage" value="{{ object_data.stage }}" required />
+          <span class="field-hint" id="stage-hint">Уточните, что делают сейчас или уже закончили. Например, «Установили окна».</span>
         </label>
         <label class="field field-wide">
           <span class="field-label">ID объекта в официальном реестре</span>
@@ -90,36 +91,43 @@
           <input class="field-input" type="number" min="0" max="100" name="progress" value="{{ object_data.progress }}" />
         </label>
         <label class="field">
-          <span class="field-label">Бюджет</span>
-          <input class="field-input" type="text" name="budget" value="{{ object_data.budget }}" />
+          <span class="field-label" id="budget-label">Бюджет</span>
+          <input aria-labelledby="budget-label" aria-describedby="budget-hint" class="field-input" type="text" name="budget" value="{{ object_data.budget }}" />
+          <span class="field-hint" id="budget-hint">Укажите плановую сумму с единицей измерения. Например, 2,5 млн ₽.</span>
         </label>
         <label class="field">
           <span class="field-label">Старт</span>
           <input class="field-input" type="text" name="start_date" value="{{ object_data.start_date }}" />
         </label>
         <label class="field">
-          <span class="field-label">Дедлайн</span>
-          <input class="field-input" type="text" name="deadline" value="{{ object_data.deadline }}" />
+          <span class="field-label" id="deadline-label">Дедлайн</span>
+          <input aria-labelledby="deadline-label" aria-describedby="deadline-hint" class="field-input" type="text" name="deadline" value="{{ object_data.deadline }}" />
+          <span class="field-hint" id="deadline-hint">Плановый срок окончания работ по договору.</span>
         </label>
         <label class="field">
-          <span class="field-label">Подпись обновления</span>
-          <input class="field-input" type="text" name="updated_at" value="{{ object_data.updated_at }}" />
+          <span class="field-label" id="updated_at-label">Подпись обновления</span>
+          <input aria-labelledby="updated_at-label" aria-describedby="updated_at-hint" class="field-input" type="text" name="updated_at" value="{{ object_data.updated_at }}" />
+          <span class="field-hint" id="updated_at-hint">Когда в последний раз сверили сведения об объекте.</span>
         </label>
         <label class="field">
-          <span class="field-label">Заказчик</span>
-          <input class="field-input" type="text" name="customer" value="{{ object_data.customer }}" />
+          <span class="field-label" id="customer-label">Заказчик</span>
+          <input aria-labelledby="customer-label" aria-describedby="customer-hint" class="field-input" type="text" name="customer" value="{{ object_data.customer }}" />
+          <span class="field-hint" id="customer-hint">Кто заключает договор и принимает результат. Например, управление образования.</span>
         </label>
         <label class="field">
-          <span class="field-label">Подрядчик</span>
-          <input class="field-input" type="text" name="contractor" value="{{ object_data.contractor }}" />
+          <span class="field-label" id="contractor-label">Подрядчик</span>
+          <input aria-labelledby="contractor-label" aria-describedby="contractor-hint" class="field-input" type="text" name="contractor" value="{{ object_data.contractor }}" />
+          <span class="field-hint" id="contractor-hint">Кто выполняет работы по договору. Например, строительная компания.</span>
         </label>
         <label class="field">
-          <span class="field-label">Ответственный</span>
-          <input class="field-input" type="text" name="responsible" value="{{ object_data.responsible }}" />
+          <span class="field-label" id="responsible-label">Ответственный</span>
+          <input aria-labelledby="responsible-label" aria-describedby="responsible-hint" class="field-input" type="text" name="responsible" value="{{ object_data.responsible }}" />
+          <span class="field-hint" id="responsible-hint">Кто организует работу на месте и решает текущие вопросы. Например, директор школы.</span>
         </label>
         <label class="field field-wide">
-          <span class="field-label">Куратор</span>
-          <input class="field-input" type="text" name="supervisor" value="{{ object_data.supervisor }}" />
+          <span class="field-label" id="supervisor-label">Куратор</span>
+          <input aria-labelledby="supervisor-label" aria-describedby="supervisor-hint" class="field-input" type="text" name="supervisor" value="{{ object_data.supervisor }}" />
+          <span class="field-hint" id="supervisor-hint">Кто контролирует сроки и качество работ. Например, специалист технадзора.</span>
         </label>
         <label class="field field-wide">
           <span class="field-label">Риски и комментарий</span>
